@@ -42,9 +42,20 @@ jobs:
         run: |
           cd blender
           git apply --verbose ../blender-android.patch
+          git apply --verbose ../orbit.patch
           # The NDK's Vulkan headers can be older than what GHOST's Vulkan backend uses.
           # Put the headers Blender's own libraries were built against in front of them.
           cp -a lib/linux_x64/vulkan/include/. lib/android_arm64/vulkan/include/
+
+      - name: Apply the Orbit identity assets
+        run: |
+          cd blender
+          cp ../orbit/assets/splash.png release/datafiles/splash.png
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp ../orbit/assets/mipmap-$d/ic_launcher.webp release/android/app/src/main/res/mipmap-$d/ic_launcher.webp
+            cp ../orbit/assets/mipmap-$d/ic_launcher_round.webp release/android/app/src/main/res/mipmap-$d/ic_launcher_round.webp
+          done
+          ls -l release/datafiles/splash.png release/android/app/src/main/res/mipmap-xxhdpi/
 
       - name: Install Android NDK
         run: |
@@ -101,6 +112,6 @@ jobs:
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: blender-android-apk
+          name: orbit-android-apk
           path: build_android_arm64_release/**/*.apk
           if-no-files-found: error

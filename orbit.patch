@@ -1,0 +1,253 @@
+diff --git a/release/android/app/build.gradle b/release/android/app/build.gradle
+index 77591e2a..fbb4d5f0 100644
+--- a/release/android/app/build.gradle
++++ b/release/android/app/build.gradle
+@@ -15,7 +15,7 @@ android {
+     compileSdkVersion = 36
+ 
+     defaultConfig {
+-        applicationId = 'org.blender.blender'
++        applicationId = 'org.orbit.app'
+ 
+         // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
+         // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
+diff --git a/release/android/app/src/main/res/drawable/ic_launcher_foreground.xml b/release/android/app/src/main/res/drawable/ic_launcher_foreground.xml
+index b4931126..edd32f92 100644
+--- a/release/android/app/src/main/res/drawable/ic_launcher_foreground.xml
++++ b/release/android/app/src/main/res/drawable/ic_launcher_foreground.xml
+@@ -1,20 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Orbit mark: a ring with a satellite dot. -->
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="108dp"
+     android:height="108dp"
+-    android:viewportWidth="128"
+-    android:viewportHeight="128">
+-  <group android:scaleX="0.5"
+-      android:scaleY="0.5"
+-      android:translateX="32"
+-      android:translateY="32">
++    android:viewportWidth="108"
++    android:viewportHeight="108">
+     <path
+-        android:pathData="M85.28,104.29c-17.8,0 -32.23,-13.61 -32.23,-30.4 0,-16.79 14.43,-30.4 32.23,-30.4 17.8,0 32.23,13.61 32.23,30.4 0,16.79 -14.43,30.4 -32.23,30.4z"
+-        android:fillColor="#ffffff"/>
++        android:strokeColor="#F97316"
++        android:strokeWidth="6.5"
++        android:fillColor="#00000000"
++        android:pathData="M28,54 a26,26 0 1,1 52,0 a26,26 0 1,1 -52,0" />
+     <path
+-        android:pathData="M66.73,70.47c0.24,-4.26 2.33,-8.03 5.48,-10.69 3.1,-2.62 7.26,-4.22 11.8,-4.22 4.54,0 8.7,1.6 11.8,4.22 3.15,2.66 5.24,6.43 5.48,10.69 0.24,4.39 -1.52,8.47 -4.61,11.48 -3.15,3.07 -7.64,5 -12.67,5 -5.02,0 -9.52,-1.93 -12.67,-5 -3.09,-3.02 -4.85,-7.09 -4.61,-11.48"
+-        android:fillColor="#265787"/>
+-    <path
+-        android:pathData="M39.21,79.1c0.03,1.67 0.56,4.91 1.36,7.45 1.68,5.36 4.53,10.33 8.5,14.71a43.92,43.92 0,0 0,14.86 10.67,47.78 47.78,0 0,0 19.52,4.06 47.93,47.93 0,0 0,19.51 -4.13c5.78,-2.59 10.79,-6.21 14.85,-10.72 3.96,-4.39 6.81,-9.37 8.49,-14.73a37.46,37.46 0,0 0,1.59 -8.22c0.21,-2.72 0.12,-5.45 -0.26,-8.17a37.98,37.98 0,0 0,-5.42 -14.82,41.54 41.54,0 0,0 -9.88,-10.9l0.01,-0.01L72.35,13.6l-0.1,-0.08c-2.63,-2.01 -7.04,-2.01 -9.92,0.01 -2.92,2.04 -3.25,5.41 -0.66,7.55l-0.01,0.01 16.67,13.57 -50.83,0.05h-0.07c-4.2,0 -8.23,2.76 -9.04,6.24 -0.82,3.55 2.04,6.49 6.4,6.51v0.01l25.76,-0.05L4.58,82.71l-0.18,0.13C0.07,86.16 -1.33,91.69 1.4,95.18c2.78,3.56 8.67,3.56 13.05,0.02L39.54,74.67s-0.36,2.77 -0.34,4.44zM103.68,88.38c-5.17,5.27 -12.4,8.26 -20.24,8.27 -7.84,0.02 -15.08,-2.95 -20.25,-8.21a24.05,24.05 0,0 1,-5.53 -8.65,22.5 22.5,0 0,1 -1.27,-9.66 22.86,22.86 0,0 1,2.77 -9.1,25.14 25.14,0 0,1 6.15,-7.32c5.02,-4.1 11.42,-6.31 18.12,-6.32 6.7,-0.01 13.09,2.19 18.12,6.27a25.02,25.02 0,0 1,6.15 7.29,22.91 22.91,0 0,1 2.77,9.1 22.52,22.52 0,0 1,-1.27 9.66,24.19 24.19,0 0,1 -5.53,8.67"
+-        android:fillColor="#e87d0d"/>
+-  </group>
++        android:fillColor="#F97316"
++        android:pathData="M72,30.5 m-5.5,0 a5.5,5.5 0 1,1 11,0 a5.5,5.5 0 1,1 -11,0" />
+ </vector>
+diff --git a/release/android/app/src/main/res/drawable/ic_launcher_monochrome.xml b/release/android/app/src/main/res/drawable/ic_launcher_monochrome.xml
+index 39e1e977..08c207ba 100644
+--- a/release/android/app/src/main/res/drawable/ic_launcher_monochrome.xml
++++ b/release/android/app/src/main/res/drawable/ic_launcher_monochrome.xml
+@@ -1,14 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="108dp"
+     android:height="108dp"
+-    android:viewportWidth="16"
+-    android:viewportHeight="16">
+-  <group android:scaleX="0.5"
+-      android:scaleY="0.5"
+-      android:translateX="4"
+-      android:translateY="4">
++    android:viewportWidth="108"
++    android:viewportHeight="108">
+     <path
+-        android:pathData="M4.901,9.888c0.004,0.208 0.07,0.614 0.17,0.931 0.21,0.67 0.566,1.291 1.062,1.838a5.49,5.49 0,0 0,1.857 1.333,5.972 5.972,0 0,0 2.44,0.508 5.991,5.991 0,0 0,2.439 -0.516c0.723,-0.324 1.348,-0.776 1.857,-1.34 0.495,-0.549 0.851,-1.171 1.061,-1.842 0.106,-0.339 0.172,-0.683 0.199,-1.028 0.027,-0.34 0.015,-0.681 -0.033,-1.021a4.748,4.748 0,0 0,-0.677 -1.853,5.192 5.192,0 0,0 -1.235,-1.362l0.001,-0.001 -4.998,-3.838 -0.013,-0.01c-0.328,-0.251 -0.88,-0.251 -1.24,0.002 -0.365,0.255 -0.406,0.677 -0.082,0.943l-0.001,0.001 2.084,1.696 -6.354,0.006h-0.009c-0.525,0 -1.029,0.346 -1.13,0.781 -0.102,0.444 0.255,0.812 0.8,0.814v0.001l3.22,-0.006 -5.747,4.411 -0.022,0.017c-0.542,0.415 -0.717,1.106 -0.376,1.542 0.347,0.445 1.084,0.445 1.632,0.002L4.943,9.333s-0.045,0.347 -0.042,0.555zM12.96,11.048c-0.646,0.659 -1.55,1.032 -2.53,1.034 -0.98,0.002 -1.885,-0.368 -2.531,-1.026A3.007,3.007 0,0 1,7.208 9.974a2.813,2.813 0,0 1,-0.159 -1.208,2.857 2.857,0 0,1 0.347,-1.138 3.142,3.142 0,0 1,0.769 -0.914c0.628,-0.512 1.427,-0.789 2.265,-0.79 0.837,-0.001 1.637,0.274 2.264,0.784a3.127,3.127 0,0 1,0.769 0.911c0.192,0.348 0.312,0.733 0.347,1.137a2.815,2.815 0,0 1,-0.159 1.208,3.023 3.023,0 0,1 -0.691,1.084M8.341,8.809c0.029,-0.533 0.291,-1.004 0.685,-1.337 0.387,-0.327 0.907,-0.527 1.475,-0.527 0.568,0 1.088,0.2 1.475,0.527 0.394,0.333 0.655,0.804 0.685,1.336 0.03,0.549 -0.19,1.058 -0.577,1.435 -0.394,0.384 -0.955,0.626 -1.583,0.626 -0.628,0 -1.19,-0.241 -1.584,-0.626 -0.387,-0.377 -0.606,-0.887 -0.576,-1.435"
+-        android:fillColor="#000000"/>
+-  </group>
++        android:strokeColor="#FFFFFF"
++        android:strokeWidth="6.5"
++        android:fillColor="#00000000"
++        android:pathData="M28,54 a26,26 0 1,1 52,0 a26,26 0 1,1 -52,0" />
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M72,30.5 m-5.5,0 a5.5,5.5 0 1,1 11,0 a5.5,5.5 0 1,1 -11,0" />
+ </vector>
+diff --git a/release/android/app/src/main/res/values/colors.xml b/release/android/app/src/main/res/values/colors.xml
+index 88a43184..dbee67f3 100644
+--- a/release/android/app/src/main/res/values/colors.xml
++++ b/release/android/app/src/main/res/values/colors.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <color name="loadingBackground">#181818</color>
++    <color name="loadingBackground">#F6F7FA</color>
+ </resources>
+diff --git a/release/android/app/src/main/res/values/strings.xml b/release/android/app/src/main/res/values/strings.xml
+index 991376b9..cd4ccd4c 100644
+--- a/release/android/app/src/main/res/values/strings.xml
++++ b/release/android/app/src/main/res/values/strings.xml
+@@ -1,4 +1,4 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">Blender</string>
++    <string name="app_name">Orbit</string>
+ </resources>
+diff --git a/scripts/startup/orbit_ui.py b/scripts/startup/orbit_ui.py
+new file mode 100644
+index 00000000..cdb25f2a
+--- /dev/null
++++ b/scripts/startup/orbit_ui.py
+@@ -0,0 +1,137 @@
++# SPDX-License-Identifier: GPL-2.0-or-later
++"""Orbit: the phone look and the phone scale.
++
++Imported at startup by Blender's ``scripts/startup`` loader. Everything here is
++preference state, applied once per launch and idempotent: it changes colours and
++a scale factor, nothing that runs per frame. No transparency, no backdrop
++compositing, so the overlay costs the same as Blender's own chrome.
++"""
++
++import bpy
++
++# Palette. One warm accent on a light, flat surface.
++ACCENT = (0.976, 0.451, 0.086)      # #F97316
++PANEL = (0.949, 0.953, 0.965)       # #F2F3F6
++PANEL_DARK = (0.918, 0.925, 0.941)  # #EAECF0
++OUTLINE = (0.831, 0.847, 0.878)     # #D4D8E0
++TEXT = (0.067, 0.094, 0.153)        # #111827
++TEXT_MUTED = (0.420, 0.447, 0.502)  # #6B7280
++WHITE = (1.0, 1.0, 1.0)
++
++# A 1080x2400 phone at ~400 dpi wants everything about a third larger than the
++# desktop default. This is a layout number, set once, not a per-frame cost.
++UI_SCALE = 1.35
++
++
++def _set(obj, attr, value):
++    """Set an attribute if this Blender has it. Theme layouts change between
++    versions, so a missing name must never break startup."""
++    try:
++        setattr(obj, attr, value)
++    except Exception:
++        pass
++
++
++def _widget(container, name, inner, outline, text, selected=None):
++    widget = getattr(container, name, None)
++    if widget is None:
++        return
++    _set(widget, "inner", inner)
++    _set(widget, "outline", outline)
++    _set(widget, "text", text)
++    _set(widget, "item", OUTLINE)
++    _set(widget, "inner_sel", selected or ACCENT)
++    _set(widget, "text_sel", WHITE)
++
++
++def _apply_scale(prefs):
++    _set(prefs.system, "ui_scale", UI_SCALE)
++    _set(prefs.view, "ui_line_width", "THICK")
++    # Blender's own splash carries Blender's branding, so it never shows.
++    _set(prefs.view, "show_splash", False)
++
++
++def _apply_theme(theme):
++    ui = getattr(theme, "user_interface", None)
++    if ui is not None:
++        for name in (
++            "wcol_regular",
++            "wcol_tool",
++            "wcol_toolbar_item",
++            "wcol_num",
++            "wcol_numslider",
++            "wcol_pulldown",
++            "wcol_menu",
++            "wcol_menu_back",
++            "wcol_menu_item",
++            "wcol_tooltip",
++        ):
++            _widget(ui, name, PANEL, OUTLINE, TEXT)
++        _widget(ui, "wcol_text", WHITE, OUTLINE, TEXT)
++        _widget(ui, "wcol_tab", PANEL_DARK, OUTLINE, TEXT)
++        _set(ui, "panel", PANEL)
++        _set(ui, "panel_header", PANEL_DARK)
++        _set(ui, "panel_text", TEXT)
++        _set(ui, "panel_title", TEXT)
++        _set(ui, "gradient_high", PANEL_DARK)
++        _set(ui, "gradient_low", PANEL)
++
++    regions = getattr(theme, "regions", None)
++    if regions is not None:
++        _widget(regions, "wcol_tab", PANEL_DARK, OUTLINE, TEXT)
++        _widget(regions, "wcol_navbar", PANEL, OUTLINE, TEXT)
++        _set(regions, "panel", PANEL)
++
++    view_3d = getattr(theme, "view_3d", None)
++    if view_3d is not None:
++        space = getattr(view_3d, "space", None)
++        if space is not None:
++            _set(space, "background_type", "THEME")
++            gradients = getattr(space, "gradients", None)
++            if gradients is not None:
++                _set(gradients, "high_gradient", (0.945, 0.949, 0.961))
++                _set(gradients, "low_gradient", (0.988, 0.988, 0.996))
++        _set(view_3d, "grid", (0.78, 0.79, 0.82))
++        _set(view_3d, "wire", (0.25, 0.27, 0.31))
++        _set(view_3d, "text", TEXT)
++
++    topbar = getattr(theme, "topbar", None)
++    if topbar is not None:
++        space = getattr(topbar, "space", None)
++        if space is not None:
++            _set(space, "header", PANEL)
++            _set(space, "text", TEXT)
++
++
++def _maximize_viewport():
++    """One workspace, not a grid of editor areas. Runs in the UI context; if it
++    is not available (headless, or a different area type) it does nothing."""
++    try:
++        screen = bpy.context.window.screen
++        if screen is None:
++            return
++        area = next((a for a in screen.areas if a.type == "VIEW_3D"), None)
++        if area is None or len(screen.areas) == 1:
++            return
++        with bpy.context.temp_override(window=bpy.context.window, screen=screen, area=area):
++            bpy.ops.screen.screen_full_area(use_hide_panels=False)
++    except Exception:
++        pass
++
++
++def register():
++    try:
++        prefs = bpy.context.preferences
++    except Exception:
++        return
++    _apply_scale(prefs)
++    try:
++        theme = prefs.themes[0] if len(prefs.themes) else None
++    except Exception:
++        theme = None
++    if theme is not None:
++        _apply_theme(theme)
++
++
++register()
++_maximize_viewport()
+diff --git a/source/blender/windowmanager/intern/wm_window.cc b/source/blender/windowmanager/intern/wm_window.cc
+index 69689bb1..39832d83 100644
+--- a/source/blender/windowmanager/intern/wm_window.cc
++++ b/source/blender/windowmanager/intern/wm_window.cc
+@@ -582,7 +582,7 @@ static void wm_window_title_text(wmWindowManager *wm,
+       win_title.append(StringRef(IFACE_(ED_area_name(area).c_str())));
+     }
+     else {
+-      win_title.append(StringRef("Blender"));
++      win_title.append(StringRef("Orbit"));
+     }
+     return;
+   }
