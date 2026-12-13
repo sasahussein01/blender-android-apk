@@ -1,0 +1,87 @@
+name: Build Blender for Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build git-lfs unzip curl
+          sudo apt-get install -y gcc-14 g++-14
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 \
+            --slave /usr/bin/g++ g++ /usr/bin/g++-14
+          git lfs install --skip-repo
+          gcc --version | head -1
+          ninja --version
+
+      - name: Fetch Blender android branch and prebuilt libraries
+        run: |
+          git clone --depth 1 --single-branch --branch android \
+            https://projects.blender.org/blender/blender.git blender
+          git clone --depth 1 https://projects.blender.org/blender/lib-android_arm64.git blender/lib/android_arm64
+          git clone --depth 1 https://projects.blender.org/blender/lib-linux_x64.git blender/lib/linux_x64
+          du -sh blender/lib/android_arm64 blender/lib/linux_x64
+
+      - name: Apply patches
+        run: |
+          cd blender
+          git apply --verbose ../blender-android.patch
+          # The NDK r27 Vulkan headers are older than what GHOST's Vulkan backend uses.
+          # Put the newer headers from the host library set in front of them.
+          cp -a lib/linux_x64/vulkan/include/. lib/android_arm64/vulkan/include/
+
+      - name: Install Android NDK
+        run: |
+          curl -sSLo "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+          echo "ANDROID_NDK_ROOT=$RUNNER_TEMP/android-ndk-r27c" >> "$GITHUB_ENV"
+
+      - name: Install Android SDK pieces
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Select JDK 17
+        run: |
+          JDK=$(ls -d /usr/lib/jvm/temurin-17* /usr/lib/jvm/java-17-openjdk* 2>/dev/null | head -1)
+          echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
+          echo "JAVA_HOME is $JDK"
+
+      - name: Configure and compile Blender for arm64
+        run: |
+          cd blender
+          make android release ninja \
+            BUILD_CMAKE_ARGS="-DTEST_PYTHON_EXE=/usr/bin/python3"
+
+      - name: Assemble the APK
+        run: |
+          cd build_android_arm64_release
+          ninja gradle_assemble
+
+      - name: Show what was built
+        if: always()
+        run: |
+          find build_android_arm64_release -name '*.apk' -printf '%p %s bytes\n' || true
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-android-apk
+          path: build_android_arm64_release/**/*.apk
+          if-no-files-found: error

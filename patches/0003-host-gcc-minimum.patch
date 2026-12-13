@@ -1,0 +1,24 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 20a1bf2f..bc41a20d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -102,15 +102,15 @@ endif()
+ # Keep in sync with: https://developer.blender.org/docs/handbook/building_blender/
+ 
+ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+-  if("${CMAKE_C_COMPILER_VERSION}" VERSION_LESS "14.0.0")
++  if("${CMAKE_C_COMPILER_VERSION}" VERSION_LESS "11.0.0")
+     message(FATAL_ERROR
+-      "The minimum supported version of GCC is 14.0.0, found C compiler: "
++      "The minimum supported version of GCC is 11.0.0, found C compiler: "
+       "${CMAKE_C_COMPILER_VERSION}"
+     )
+   endif()
+-  if("${CMAKE_CXX_COMPILER_VERSION}" VERSION_LESS "14.0.0")
++  if("${CMAKE_CXX_COMPILER_VERSION}" VERSION_LESS "11.0.0")
+     message(FATAL_ERROR
+-      "The minimum supported version of GCC is 14.0.0, found C++ compiler: "
++      "The minimum supported version of GCC is 11.0.0, found C++ compiler: "
+       "${CMAKE_CXX_COMPILER_VERSION}"
+     )
+   endif()
