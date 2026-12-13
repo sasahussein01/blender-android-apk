@@ -16,7 +16,10 @@ libraries, and builds.
    libraries its code-generation tools link against, which `make update` deliberately skips).
 3. Applies `blender-android.patch`.
 4. Copies the newer Vulkan headers from the host library set over the NDK's older ones.
-5. Installs Android NDK r27c and the SDK platform 36 / build-tools 36.
+5. Installs Android NDK r29 and the SDK platform 36 / build-tools 36. The NDK version is not
+   arbitrary: Blender's prebuilt Android libraries are built with LLVM 20.1.8 (see
+   `lib/android_arm64/deps.md`), so their libc++ symbols only resolve against NDK r29. With NDK
+   r27 the final link of `libblender.so` fails on `std::__ndk1::__hash_memory`.
 6. Runs `make android release ninja`, then `ninja gradle_assemble`, and uploads the APK as an
    artifact.
 
@@ -25,7 +28,7 @@ libraries, and builds.
 `blender-android.patch` contains all of them; they are upstream Blender source, nothing private.
 
 1. **`paint_image_3d.cc`: replace `std::atomic_ref` with `__atomic` builtins.**
-   Android's NDK r27 ships libc++, and libc++ only gained `std::atomic_ref` in LLVM 19. The file
+   libc++ only gained `std::atomic_ref` in LLVM 19, so an older NDK cannot compile it. The file
    uses it for a tile-pushed flag, so the code does not compile against the NDK as shipped. The
    replacement is the same atomic load/store with acquire/release ordering, via the compiler
    builtins that have existed for decades.
