@@ -21,7 +21,7 @@ jobs:
       - name: Install host build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build git-lfs unzip curl
+          sudo apt-get install -y ninja-build git-lfs unzip curl ccache
           sudo apt-get install -y gcc-14 g++-14
           sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 \
             --slave /usr/bin/g++ g++ /usr/bin/g++-14
@@ -36,30 +36,33 @@ jobs:
           git clone --depth 1 https://projects.blender.org/blender/lib-android_arm64.git blender/lib/android_arm64
           git clone --depth 1 https://projects.blender.org/blender/lib-linux_x64.git blender/lib/linux_x64
           du -sh blender/lib/android_arm64 blender/lib/linux_x64
+          echo "BLENDER_ANDROID_COMMIT=$(git -C blender rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Apply patches
         run: |
           cd blender
           git apply --verbose ../blender-android.patch
-          # The NDK r27 Vulkan headers are older than what GHOST's Vulkan backend uses.
-          # Put the newer headers from the host library set in front of them.
+          # The NDK's Vulkan headers can be older than what GHOST's Vulkan backend uses.
+          # Put the headers Blender's own libraries were built against in front of them.
           cp -a lib/linux_x64/vulkan/include/. lib/android_arm64/vulkan/include/
 
       - name: Install Android NDK
         run: |
+          # Blender derives the SDK directory from the NDK path (${ANDROID_NDK_ROOT}/../..),
+          # so the NDK must live at $ANDROID_HOME/ndk/<version>, not in a temp directory.
           curl -sSLo "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r30-linux.zip
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
-          # Blender's Android toolchain looks for the NDK under $ANDROID_HOME/ndk/<version>,
-          # so give it one there as well as exporting the path.
           mkdir -p "$ANDROID_HOME/ndk"
-          ln -sfn "$RUNNER_TEMP/android-ndk-r30" "$ANDROID_HOME/ndk/$(basename "$RUNNER_TEMP/android-ndk-r30")"
-          echo "ANDROID_NDK_ROOT=$RUNNER_TEMP/android-ndk-r30" >> "$GITHUB_ENV"
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$ANDROID_HOME/ndk"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/android-ndk-r30" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/ndk"
 
       - name: Install Android SDK pieces
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          ls "$ANDROID_HOME/licenses" | head
 
       - name: Select JDK 17
         run: |
@@ -67,11 +70,23 @@ jobs:
           echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
           echo "JAVA_HOME is $JDK"
 
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ hashFiles('blender-android.patch', '.github/workflows/build-android-apk.yml') }}
+          restore-keys: |
+            ccache-
+
       - name: Configure and compile Blender for arm64
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 5G
         run: |
           cd blender
-          make android release ninja \
+          make android release ninja ccache \
             BUILD_CMAKE_ARGS="-DTEST_PYTHON_EXE=/usr/bin/python3 -DANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
+          ccache -s || true
 
       - name: Assemble the APK
         run: |
