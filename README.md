@@ -56,3 +56,19 @@ Push to `main` or run the workflow manually from the Actions tab. The APK arrive
   `android-demo` branch (`Brainzman/blender`) and in community builds such as `simfeo/blender`.
 - The build is signed with a debug key, so it installs as its own app and does not update over a
   community build.
+
+## What this build is, exactly
+
+- Upstream: `https://projects.blender.org/blender/blender` branch `android`, commit
+  `2ca6aa7b2800179e5e80ceff261168b274265e7a` (30 Nov 2026), plus `blender-android.patch`.
+- Output: `org.blender.blender`, versionName `5.3.0-alpha`, arm64-v8a only, minSdk 29
+  (Android 10+), targetSdk 36, about 306 MiB, signed with Gradle's debug key.
+- Toolchain: GCC 14 for the host code generators, Android NDK r30, SDK platform 36 and
+  build-tools 36, JDK 17.
+
+## Licence
+
+Blender is GPL-2.0-or-later. Any build produced from this repository is a modified Blender and,
+if it is shared with anyone, the corresponding source has to travel with it: that means this
+repository (the patches and the exact workflow) plus the upstream commit named above, which
+together reproduce the binary. Do not redistribute a build from here without them.
