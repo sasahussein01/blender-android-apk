@@ -191,7 +191,16 @@ jobs:
       - name: Assemble the APK
         run: |
           cd build_android_arm64_release
-          ninja gradle_assemble
+          # Maven Central rate-limits (HTTP 429) often enough to lose a whole build, and the
+          # dependency download happens inside Gradle. Retry rather than throw 25 minutes away.
+          for attempt in 1 2 3; do
+            if ninja gradle_assemble; then
+              exit 0
+            fi
+            echo "gradle_assemble attempt $attempt failed, retrying in 60s"
+            sleep 60
+          done
+          exit 1
 
       - name: Show what was built
         if: always()
