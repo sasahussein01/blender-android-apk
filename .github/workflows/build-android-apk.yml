@@ -82,10 +82,15 @@ jobs:
           cp -a "$RUNNER_TEMP/ndk/android-ndk-r30/." "$NDK_DIR/"
           "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version | head -1
 
+          # `yes |` closes the pipe when sdkmanager exits, and under pipefail that is an error,
+          # so the pipeline is guarded and the result is checked afterwards instead.
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
-            "platforms;android-35" "build-tools;35.0.1" "platform-tools"
+            "platforms;android-35" "build-tools;35.0.1" "platform-tools" > /dev/null || true
           ls "$SDK/build-tools" "$SDK/platforms"
+          test -d "$SDK/platforms/android-35"
+          test -x "$SDK/build-tools/35.0.1/aapt2"
+          test -x "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
 
       - name: Select JDK 17
         run: |
