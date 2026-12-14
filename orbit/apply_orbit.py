@@ -91,7 +91,12 @@ activity = activity.replace(
     anchor,
     anchor + '\n'
     '    /* Orbit: where the Python startup script records that a window exists. */\n'
-    '    Os.setenv("ORBIT_MARKER_FILE", orbitMarker().getAbsolutePath(), true);',
+    '    try {\n'
+    '      Os.setenv("ORBIT_MARKER_FILE", orbitMarker().getAbsolutePath(), true);\n'
+    '    }\n'
+    '    catch (Exception orbitError) {\n'
+    '      Log.w(TAG, "Orbit: could not set the marker path", orbitError);\n'
+    '    }',
     1)
 
 additions = read(os.path.join(ORBIT_DIR, 'android', 'java_additions.java'))
