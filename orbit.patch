@@ -783,7 +783,7 @@ index 00000000..00582b84
 +
 +register()
 diff --git a/source/blender/gpu/vulkan/vk_backend.cc b/source/blender/gpu/vulkan/vk_backend.cc
-index 006be056..1ed79d3b 100644
+index 006be056..21bed13e 100644
 --- a/source/blender/gpu/vulkan/vk_backend.cc
 +++ b/source/blender/gpu/vulkan/vk_backend.cc
 @@ -10,6 +10,15 @@
@@ -850,7 +850,7 @@ index 006be056..1ed79d3b 100644
 +                              (atoi(prop) != 0) :
 +                              (access(driver_path.c_str(), R_OK) == 0);
 +  if (!use_turnip) {
-+    CLOG_INFO(&LOG, 1, "Turnip: not selected (no %s)", driver_path.c_str());
++    CLOG_INFO(&LOG, "Turnip: not selected (no %s)", driver_path.c_str());
 +    return false;
 +  }
 +
@@ -859,9 +859,9 @@ index 006be056..1ed79d3b 100644
 +   * an app may not read the vendor.* ones, which makes this the only way to reach them. */
 +  char tu_debug[PROP_VALUE_MAX] = {};
 +  if (__system_property_get("debug.blender.tu_debug", tu_debug) <= 0) {
-+    BLI_strncpy(tu_debug, "sysmem", sizeof(tu_debug));
++    snprintf(tu_debug, sizeof(tu_debug), "%s", "sysmem");
 +  }
-+  setenv("TU_DEBUG", tu_debug, 1);
++  BLI_setenv("TU_DEBUG", tu_debug);
 +
 +  void *libvulkan = adrenotools_open_libvulkan(RTLD_NOW,
 +                                               ADRENOTOOLS_DRIVER_CUSTOM,
@@ -885,7 +885,7 @@ index 006be056..1ed79d3b 100644
 +    return false;
 +  }
 +  volkInitializeCustom(get_instance_proc_addr);
-+  CLOG_INFO(&LOG, 1, "Turnip: loaded %s%s (TU_DEBUG=%s)", driver_dir, driver_name, tu_debug);
++  CLOG_INFO(&LOG, "Turnip: loaded %s%s (TU_DEBUG=%s)", driver_dir, driver_name, tu_debug);
 +  return true;
 +}
 +#endif
