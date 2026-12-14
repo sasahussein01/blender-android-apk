@@ -1,3 +1,275 @@
+diff --git a/build_files/android/turnip_shim/shim.c b/build_files/android/turnip_shim/shim.c
+new file mode 100644
+index 00000000..dfaa0d5b
+--- /dev/null
++++ b/build_files/android/turnip_shim/shim.c
+@@ -0,0 +1,96 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup android
++ *
++ * Stand-ins for the two private platform libraries a Mesa Turnip HAL build
++ * links against. Neither is reachable from an app: the dynamic linker only
++ * exposes a fixed whitelist of system libraries to an app namespace, and
++ * `libcutils` and `libhardware` are not on it, so loading the driver from the
++ * APK fails at dlopen before any Vulkan call happens.
++ *
++ * Turnip needs six symbols between them, all peripheral to rendering: ATrace
++ * instrumentation and one property read. Supplying them here lets the driver
++ * load out of the APK's own library directory, which a non-debuggable build
++ * can do.
++ */
++
++#include <errno.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <string.h>
++#include <sys/system_properties.h>
++
++/* -------------------------------------------------------------------- */
++/** \name libcutils
++ * \{ */
++
++#ifdef SHIM_CUTILS
++
++/* Tracing is reported permanently off, so the driver skips emitting events and
++ * the begin/end bodies below are never reached in practice. */
++uint64_t atrace_get_enabled_tags(void)
++{
++  return 0;
++}
++
++void atrace_init(void) {}
++
++void atrace_begin_body(const char *name)
++{
++  (void)name;
++}
++
++void atrace_end_body(void) {}
++
++/**
++ * The libcutils spelling of a system property read, on top of the libc one
++ * that is public. Returns the length written, zero when unset.
++ */
++int property_get(const char *key, char *value, const char *default_value)
++{
++  const int len = __system_property_get(key, value);
++  if (len > 0) {
++    return len;
++  }
++  if (default_value == NULL) {
++    value[0] = '\0';
++    return 0;
++  }
++  strncpy(value, default_value, PROP_VALUE_MAX - 1);
++  value[PROP_VALUE_MAX - 1] = '\0';
++  return (int)strlen(value);
++}
++
++#endif /* SHIM_CUTILS */
++
++/** \} */
++
++/* -------------------------------------------------------------------- */
++/** \name libhardware
++ * \{ */
++
++#ifdef SHIM_HARDWARE
++
++/**
++ * Reports every HAL module as absent.
++ *
++ * Turnip asks for the gralloc module to import buffers allocated elsewhere.
++ * Blender only ever presents through its own swapchain, so that path is not
++ * taken, and failing the lookup is what the driver already expects on a
++ * platform without the module.
++ */
++int hw_get_module(const char *id, const void **module)
++{
++  (void)id;
++  if (module != NULL) {
++    *module = NULL;
++  }
++  return -ENOENT;
++}
++
++#endif /* SHIM_HARDWARE */
++
++/** \} */
+diff --git a/build_files/cmake/platform/platform_android_adrenotools.cmake b/build_files/cmake/platform/platform_android_adrenotools.cmake
+new file mode 100644
+index 00000000..23382af2
+--- /dev/null
++++ b/build_files/cmake/platform/platform_android_adrenotools.cmake
+@@ -0,0 +1,61 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
++
++# Mesa Turnip through libadrenotools (optional).
++#
++# Adreno drivers on many devices are Vulkan 1.1 only and lack the extensions the
++# Vulkan backend requires (dynamic rendering above all). Turnip is Mesa's open
++# Adreno driver and provides them. Neither the driver nor libadrenotools is
++# harvested into lib/android_arm64: both are GPU-specific and move fast, so they
++# are built separately and pointed at from here. Without ADRENOTOOLS_ROOT the
++# loader in vk_backend.cc is compiled out entirely and the vendor driver is the
++# only option, which is the default.
++if(NOT DEFINED ADRENOTOOLS_ROOT AND DEFINED ENV{BLENDER_ANDROID_ADRENOTOOLS})
++  set(ADRENOTOOLS_ROOT "$ENV{BLENDER_ANDROID_ADRENOTOOLS}")
++endif()
++if(NOT DEFINED TURNIP_DRIVER AND DEFINED ENV{BLENDER_ANDROID_TURNIP_DRIVER})
++  set(TURNIP_DRIVER "$ENV{BLENDER_ANDROID_TURNIP_DRIVER}")
++endif()
++if(ADRENOTOOLS_ROOT)
++  # NO_CMAKE_FIND_ROOT_PATH: the root path is rewritten to the NDK sysroot for
++  # cross builds, which would hide a tree living outside it.
++  find_path(ADRENOTOOLS_INCLUDE_DIR
++    NAMES adrenotools/driver.h
++    HINTS ${ADRENOTOOLS_ROOT}
++    PATH_SUFFIXES include
++    NO_CMAKE_FIND_ROOT_PATH
++  )
++  find_library(ADRENOTOOLS_LIBRARY
++    NAMES adrenotools
++    HINTS ${ADRENOTOOLS_ROOT}
++    PATH_SUFFIXES lib lib/arm64-v8a build build/lib
++    NO_CMAKE_FIND_ROOT_PATH
++  )
++  # adrenotools calls into linkernsbypass to build the driver's linker
++  # namespace; it is a separate static library, so linking without it fails on
++  # android_create_namespace and friends.
++  find_library(LINKERNSBYPASS_LIBRARY
++    NAMES linkernsbypass
++    HINTS ${ADRENOTOOLS_ROOT}
++    PATH_SUFFIXES lib lib/arm64-v8a build build/lib
++                  build/lib/linkernsbypass lib/linkernsbypass
++    NO_CMAKE_FIND_ROOT_PATH
++  )
++  if(NOT ADRENOTOOLS_INCLUDE_DIR OR NOT ADRENOTOOLS_LIBRARY)
++    message(FATAL_ERROR
++      "ADRENOTOOLS_ROOT is set to ${ADRENOTOOLS_ROOT} but no usable build was "
++      "found there.\n"
++      "Expected adrenotools/driver.h under <root>/include and libadrenotools.a "
++      "under <root>/build or <root>/lib.")
++  endif()
++  include_directories(SYSTEM ${ADRENOTOOLS_INCLUDE_DIR})
++  # Onto VULKAN_LIBRARIES rather than PLATFORM_LINKLIBS: only the GPU module
++  # calls into this, and the loader replaces the Vulkan library it sits behind.
++  list(APPEND VULKAN_LIBRARIES ${ADRENOTOOLS_LIBRARY})
++  if(LINKERNSBYPASS_LIBRARY)
++    list(APPEND VULKAN_LIBRARIES ${LINKERNSBYPASS_LIBRARY})
++  endif()
++  add_definitions(-DWITH_ADRENOTOOLS)
++  message(STATUS "Android Turnip loader enabled: ${ADRENOTOOLS_LIBRARY}")
++endif()
+diff --git a/build_files/cmake/platform/platform_android_gradle.cmake b/build_files/cmake/platform/platform_android_gradle.cmake
+index fee6fae8..aa7ce66e 100644
+--- a/build_files/cmake/platform/platform_android_gradle.cmake
++++ b/build_files/cmake/platform/platform_android_gradle.cmake
+@@ -111,6 +111,8 @@ add_custom_target(gradle_ensure_install
+ 
+ # Staging runs a standalone CMake script to be able to separately run after the `install` step,
+ # allowing Gradle staging to then pick from the installed files tree.
++string(REPLACE "android-" "" _android_api_level "${ANDROID_PLATFORM}")
++
+ add_custom_target(gradle_stage
+   COMMAND ${CMAKE_COMMAND}
+           "-DGRADLE_SOURCE_DIR=${_gradle_source_dir}"
+@@ -119,6 +121,9 @@ add_custom_target(gradle_stage
+           "-DANDROID_NDK_ROOT=${ANDROID_NDK_ROOT}"
+           "-DANDROID_ABI=${ANDROID_ABI}"
+           "-DANDROID_ARCH_TRIPLE=${_android_arch_triple}"
++          "-DANDROID_API_LEVEL=${_android_api_level}"
++          "-DADRENOTOOLS_ROOT=${ADRENOTOOLS_ROOT}"
++          "-DTURNIP_DRIVER=${TURNIP_DRIVER}"
+           -P "${CMAKE_CURRENT_LIST_DIR}/platform_android_stage.cmake"
+   COMMENT "Staging the Gradle project into ${_gradle_staging_dir}"
+   USES_TERMINAL VERBATIM
+diff --git a/build_files/cmake/platform/platform_android_stage.cmake b/build_files/cmake/platform/platform_android_stage.cmake
+index 153a9158..5571d29c 100644
+--- a/build_files/cmake/platform/platform_android_stage.cmake
++++ b/build_files/cmake/platform/platform_android_stage.cmake
+@@ -101,6 +101,61 @@ foreach(src IN LISTS libs)
+ endforeach()
+ message(STATUS "Gradle staging: Native libraries staged")
+ 
++# -----------------------------------------------------------------------------
++# Mesa Turnip driver, for builds configured with ADRENOTOOLS_ROOT
++
++if(ADRENOTOOLS_ROOT)
++  if(NOT TURNIP_DRIVER OR NOT EXISTS "${TURNIP_DRIVER}")
++    message(FATAL_ERROR "Gradle staging: a Turnip build needs TURNIP_DRIVER to point at "
++                        "libvulkan_freedreno.so (got: '${TURNIP_DRIVER}')")
++  endif()
++  # Android only extracts native libraries named lib*.so, and the soname must match the file
++  # name for vk_backend.cc to load it by that name.
++  file(COPY_FILE "${TURNIP_DRIVER}" "${jni_dir}/libvulkan_turnip.so")
++  execute_process(
++    COMMAND patchelf --set-soname libvulkan_turnip.so "${jni_dir}/libvulkan_turnip.so"
++    RESULT_VARIABLE patchelf_result
++  )
++  if(NOT patchelf_result EQUAL 0)
++    message(FATAL_ERROR "Gradle staging: patchelf failed on the Turnip driver")
++  endif()
++
++  # The driver links two private platform libraries an app namespace does not expose, so it
++  # cannot be dlopened without stand-ins next to it.
++  get_filename_component(shim_src
++    "${CMAKE_CURRENT_LIST_DIR}/../../android/turnip_shim/shim.c" ABSOLUTE)
++  foreach(part CUTILS:libcutils.so HARDWARE:libhardware.so)
++    string(REPLACE ":" ";" part_list "${part}")
++    list(GET part_list 0 shim_define)
++    list(GET part_list 1 shim_name)
++    execute_process(
++      COMMAND "${ndk_toolchain_dir}/bin/clang"
++              "--target=${ANDROID_ARCH_TRIPLE}${ANDROID_API_LEVEL}"
++              -shared -fPIC -O2 "-DSHIM_${shim_define}"
++              -o "${jni_dir}/${shim_name}" "${shim_src}" "-Wl,-soname,${shim_name}"
++      RESULT_VARIABLE shim_result
++      ERROR_VARIABLE shim_error
++    )
++    if(NOT shim_result EQUAL 0)
++      message(FATAL_ERROR "Gradle staging: failed to build ${shim_name}: ${shim_error}")
++    endif()
++  endforeach()
++
++  # libadrenotools loads its hook libraries by name from the native library directory.
++  file(GLOB adrenotools_hooks
++    "${ADRENOTOOLS_ROOT}/hooks/*.so"
++    "${ADRENOTOOLS_ROOT}/lib/*hook*.so"
++    "${ADRENOTOOLS_ROOT}/build/src/hook/*.so"
++    "${ADRENOTOOLS_ROOT}/src/hook/*.so"
++  )
++  if(NOT adrenotools_hooks)
++    message(FATAL_ERROR "Gradle staging: no adrenotools hook libraries under ${ADRENOTOOLS_ROOT}")
++  endif()
++  file(COPY ${adrenotools_hooks} DESTINATION "${jni_dir}")
++  message(STATUS "Gradle staging: Mesa Turnip, platform shims and adrenotools hooks staged")
++endif()
++
++
+ 
+ # -----------------------------------------------------------------------------
+ # Blender portable version runtime directory, staged as an APK asset
+diff --git a/build_files/cmake/platform/platform_unix.cmake b/build_files/cmake/platform/platform_unix.cmake
+index 3bf6c2da..61785624 100644
+--- a/build_files/cmake/platform/platform_unix.cmake
++++ b/build_files/cmake/platform/platform_unix.cmake
+@@ -204,6 +204,9 @@ if(WITH_VULKAN_BACKEND)
+     pkg_check_modules(VULKAN REQUIRED vulkan)
+     pkg_check_modules(SHADERC REQUIRED shaderc)
+   endif()
++  if(ANDROID)
++    include(${CMAKE_CURRENT_LIST_DIR}/platform_android_adrenotools.cmake)
++  endif()
+ endif()
+ add_bundled_libraries(vulkan/lib)
+ 
 diff --git a/release/android/app/build.gradle b/release/android/app/build.gradle
 index 77591e2a..fbb4d5f0 100644
 --- a/release/android/app/build.gradle
@@ -510,6 +782,132 @@ index 00000000..00582b84
 +
 +
 +register()
+diff --git a/source/blender/gpu/vulkan/vk_backend.cc b/source/blender/gpu/vulkan/vk_backend.cc
+index 006be056..1ed79d3b 100644
+--- a/source/blender/gpu/vulkan/vk_backend.cc
++++ b/source/blender/gpu/vulkan/vk_backend.cc
+@@ -10,6 +10,15 @@
+ #include <cstdio>
+ #include <sstream>
+ 
++#ifdef WITH_ADRENOTOOLS
++#  include <adrenotools/driver.h>
++
++#  include <cstdlib>
++#  include <dlfcn.h>
++#  include <sys/system_properties.h>
++#  include <unistd.h>
++#endif
++
+ #include "BLI_path_utils.hh"
+ #include "BLI_string.hh"
+ #include "BLI_threads.hh"
+@@ -224,11 +233,105 @@ static void vk_restrict_loader_layers()
+   BLI_setenv("VK_LOADER_LAYERS_ALLOW", allowed_layers.str().c_str());
+ }
+ 
++#ifdef WITH_ADRENOTOOLS
++/**
++ * Load Mesa Turnip in place of the vendor driver.
++ *
++ * Adreno drivers on many devices stop at Vulkan 1.1 and expose neither
++ * VK_KHR_dynamic_rendering nor VK_KHR_timeline_semaphore, which this backend
++ * requires, so no physical device is usable and no window is created. Turnip is
++ * Mesa's open Adreno driver and provides them.
++ *
++ * Both the hook libraries and the driver ship in the app's nativeLibraryDir,
++ * derived from our own library's path. Going through adrenotools rather than
++ * opening the driver directly keeps the platform loader in the chain, and the
++ * loader is what implements VK_KHR_swapchain: a driver reached on its own
++ * exposes no WSI at all.
++ */
++static bool android_try_load_turnip()
++{
++  Dl_info info = {};
++  if (dladdr(reinterpret_cast<const void *>(&android_try_load_turnip), &info) == 0 ||
++      info.dli_fname == nullptr)
++  {
++    CLOG_ERROR(&LOG, "Turnip: cannot resolve own library path");
++    return false;
++  }
++  std::string native_lib_dir = info.dli_fname;
++  const size_t slash = native_lib_dir.find_last_of('/');
++  if (slash == std::string::npos) {
++    CLOG_ERROR(&LOG, "Turnip: own library path has no directory: %s", info.dli_fname);
++    return false;
++  }
++  native_lib_dir.resize(slash + 1);
++
++  const char *driver_dir = native_lib_dir.c_str();
++  const char *driver_name = "libvulkan_turnip.so";
++  const std::string driver_path = native_lib_dir + driver_name;
++
++  /* Only the Turnip flavour of the APK ships the driver, so its presence is what selects it.
++   * `debug.blender.turnip` overrides the choice either way, which is how the vendor driver is
++   * forced for comparison on a device that has both. */
++  char prop[PROP_VALUE_MAX] = {};
++  const bool use_turnip = (__system_property_get("debug.blender.turnip", prop) > 0) ?
++                              (atoi(prop) != 0) :
++                              (access(driver_path.c_str(), R_OK) == 0);
++  if (!use_turnip) {
++    CLOG_INFO(&LOG, 1, "Turnip: not selected (no %s)", driver_path.c_str());
++    return false;
++  }
++
++  /* Tiled rendering faults the GPU on some Adreno generations, so draw straight to system
++   * memory instead. Mesa reads its tunables from the environment before system properties, and
++   * an app may not read the vendor.* ones, which makes this the only way to reach them. */
++  char tu_debug[PROP_VALUE_MAX] = {};
++  if (__system_property_get("debug.blender.tu_debug", tu_debug) <= 0) {
++    BLI_strncpy(tu_debug, "sysmem", sizeof(tu_debug));
++  }
++  setenv("TU_DEBUG", tu_debug, 1);
++
++  void *libvulkan = adrenotools_open_libvulkan(RTLD_NOW,
++                                               ADRENOTOOLS_DRIVER_CUSTOM,
++                                               nullptr,
++                                               native_lib_dir.c_str(),
++                                               driver_dir,
++                                               driver_name,
++                                               nullptr,
++                                               nullptr);
++  if (libvulkan == nullptr) {
++    CLOG_ERROR(&LOG,
++               "Turnip: adrenotools could not open %s in %s, falling back to the vendor driver",
++               driver_name,
++               driver_dir);
++    return false;
++  }
++  PFN_vkGetInstanceProcAddr get_instance_proc_addr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
++      dlsym(libvulkan, "vkGetInstanceProcAddr"));
++  if (get_instance_proc_addr == nullptr) {
++    CLOG_ERROR(&LOG, "Turnip: no vkGetInstanceProcAddr in the loaded driver");
++    return false;
++  }
++  volkInitializeCustom(get_instance_proc_addr);
++  CLOG_INFO(&LOG, 1, "Turnip: loaded %s%s (TU_DEBUG=%s)", driver_dir, driver_name, tu_debug);
++  return true;
++}
++#endif
++
+ static bool vk_instance_create_for_platform_checks(VkInstance *r_instance)
+ {
+   vk_restrict_loader_layers();
+ 
++#ifdef WITH_ADRENOTOOLS
++  /* Mesa Turnip replaces the vendor driver when the APK ships it. It goes through the platform
++   * loader, so volk is pointed at the driver's own entrypoint rather than initialized normally. */
++  const bool turnip_loaded = android_try_load_turnip();
++  VkResult vk_result = VK_SUCCESS;
++  if (!turnip_loaded) {
++    vk_result = volkInitialize();
++  }
++#else
+   VkResult vk_result = volkInitialize();
++#endif
+   if (vk_result != VK_SUCCESS) {
+     CLOG_ERROR(&LOG,
+                "Error initializing Vulkan loader: VkResult=%d, most likely cannot find the Vulkan "
 diff --git a/source/blender/windowmanager/intern/wm_window.cc b/source/blender/windowmanager/intern/wm_window.cc
 index 69689bb1..39832d83 100644
 --- a/source/blender/windowmanager/intern/wm_window.cc
