@@ -68,6 +68,14 @@ for name in ('ic_launcher_foreground.xml', 'ic_launcher_monochrome.xml', 'ic_spl
 # ----------------------------------------------------------------- manifest
 manifest_path = os.path.join(ANDROID, 'AndroidManifest.xml')
 manifest = read(manifest_path)
+# Android wants a version code on the manifest: without one every build is version 0, which
+# cannot install over anything and is treated as a downgrade by the installer.
+manifest = manifest.replace(
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android"',
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n'
+    '    android:versionCode="7"\n'
+    '    android:versionName="0.7"',
+    1)
 manifest = manifest.replace('package="org.blender.blender"', 'package="%s"' % APP_ID, 1)
 manifest = manifest.replace('android:label="Blender"', 'android:label="%s"' % APP_LABEL)
 manifest = manifest.replace('@style/Theme.Blender', THEME)
