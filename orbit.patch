@@ -284,10 +284,10 @@ index 77591e2a..fbb4d5f0 100644
          // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
          // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-index 4aae4717..27358aff 100644
+index 4aae4717..c18e359a 100644
 --- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
 +++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-@@ -31,9 +31,333 @@ import org.libsdl.app.SDLActivity;
+@@ -31,9 +31,453 @@ import org.libsdl.app.SDLActivity;
  public class BlenderActivity extends SDLActivity {
      private static final String LOG_TAG = "blender";
  
@@ -501,9 +501,129 @@ index 4aae4717..27358aff 100644
 +        if (marker == null || !marker.isFile()) {
 +            return;
 +        }
++        windowCameUp = true;
 +        slog("ladder: launch " + ladderStep + " reached a window, remembering it as the working one");
 +        writeLadderState("winner:" + ladderStep);
 +        ladderLocked = true;
++    }
++
++    /* Set once the engine has actually brought a window up (the Python startup script writes a marker). */
++    private boolean windowCameUp = false;
++    private boolean allowFinish = false;
++
++    /* Blender returns from main when it cannot create a window, and SDL then finishes the activity. The
++     * process disappears with no exception and nothing to look at, which is indistinguishable from a crash
++     * and leaves the user with nothing to report. Instead: keep the activity, put the tail of the startup
++     * log on the screen, and let them copy it in one tap. */
++    @Override
++    public void finish() {
++        if (!allowFinish && !windowCameUp && startupLogFile != null) {
++            runOnUiThread(new Runnable() {
++                @Override
++                public void run() {
++                    showFailureScreen();
++                }
++            });
++            return;
++        }
++        super.finish();
++    }
++
++    private void showFailureScreen() {
++        try {
++            if (isFinishing()) {
++                return;
++            }
++            slog("the engine returned without a window, showing the report instead of closing");
++
++            android.widget.LinearLayout root = new android.widget.LinearLayout(this);
++            root.setOrientation(android.widget.LinearLayout.VERTICAL);
++
++            android.widget.TextView heading = new android.widget.TextView(this);
++            heading.setText("Orbit could not start. Copy this and send it.");
++            heading.setTextSize(16);
++            root.addView(heading);
++
++            android.widget.Button copy = new android.widget.Button(this);
++            copy.setText("Copy report");
++            root.addView(copy);
++
++            android.widget.Button close = new android.widget.Button(this);
++            close.setText("Close");
++            root.addView(close);
++
++            final android.widget.TextView body = new android.widget.TextView(this);
++            body.setTextSize(10);
++            body.setTypeface(android.graphics.Typeface.MONOSPACE);
++            body.setTextIsSelectable(true);
++            android.widget.ScrollView scroll = new android.widget.ScrollView(this);
++            scroll.addView(body);
++            root.addView(scroll, new android.widget.LinearLayout.LayoutParams(
++                android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
++
++            final String report = buildFailureReport();
++            body.setText(report);
++
++            copy.setOnClickListener(new android.view.View.OnClickListener() {
++                @Override
++                public void onClick(android.view.View view) {
++                    android.content.ClipboardManager clipboard =
++                        (android.content.ClipboardManager) getSystemService(
++                            android.content.Context.CLIPBOARD_SERVICE);
++                    if (clipboard != null) {
++                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
++                            "Orbit startup log", report));
++                    }
++                }
++            });
++            close.setOnClickListener(new android.view.View.OnClickListener() {
++                @Override
++                public void onClick(android.view.View view) {
++                    allowFinish = true;
++                    finish();
++                }
++            });
++
++            setContentView(root);
++        }
++        catch (Throwable e) {
++            Log.e(LOG_TAG, "ORBIT could not show the failure screen", e);
++        }
++    }
++
++    /* The end of the startup log, plus the end of Blender's own log when there is one. */
++    private String buildFailureReport() {
++        StringBuilder text = new StringBuilder();
++        text.append("Orbit startup log (last part)\n");
++        text.append("-------------------------------\n");
++        text.append(tailOf(startupLogFile, 160));
++        File blenderLog = (startupLogFile != null)
++                              ? new File(startupLogFile.getParentFile(), "orbit-blender.log")
++                              : null;
++        if (blenderLog != null && blenderLog.isFile()) {
++            text.append("\nBlender log (last part)\n");
++            text.append("----------------------\n");
++            text.append(tailOf(blenderLog, 160));
++        }
++        return text.toString();
++    }
++
++    private static String tailOf(File file, int lines) {
++        if (file == null || !file.isFile()) {
++            return "(no file)\n";
++        }
++        try {
++            java.util.List<String> all = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
++            int from = Math.max(0, all.size() - lines);
++            StringBuilder builder = new StringBuilder();
++            for (int i = from; i < all.size(); i++) {
++                builder.append(all.get(i)).append('\n');
++            }
++            return builder.toString();
++        }
++        catch (Throwable e) {
++            return "(could not read: " + e + ")\n";
++        }
 +    }
 +
 +    private static String freeSpace(File dir) {
@@ -621,7 +741,7 @@ index 4aae4717..27358aff 100644
          return new String[] {
              "SDL3",
              "blender",
-@@ -72,6 +396,18 @@ public class BlenderActivity extends SDLActivity {
+@@ -72,6 +516,18 @@ public class BlenderActivity extends SDLActivity {
          catch (IOException e) {
              Log.e(LOG_TAG, "Failed to copy blend file from Android file browser", e);
          }
@@ -640,7 +760,7 @@ index 4aae4717..27358aff 100644
          return arguments.toArray(new String[0]);
      }
  
-@@ -142,15 +478,19 @@ public class BlenderActivity extends SDLActivity {
+@@ -142,15 +598,19 @@ public class BlenderActivity extends SDLActivity {
          if (extractDir.isDirectory()
              && stampFile.isFile()
              && stampToken.equals(new String(Files.readAllBytes(stampFile.toPath()), StandardCharsets.UTF_8))) {
@@ -660,7 +780,7 @@ index 4aae4717..27358aff 100644
  
          /* Written last to ensure an interrupted extraction leaves no stamp and re-runs on the next launch. */
          Files.write(stampFile.toPath(), stampToken.getBytes(StandardCharsets.UTF_8));
-@@ -190,7 +530,13 @@ public class BlenderActivity extends SDLActivity {
+@@ -190,7 +650,13 @@ public class BlenderActivity extends SDLActivity {
  
      @Override
      protected void onCreate(Bundle savedInstanceState) {
@@ -674,7 +794,7 @@ index 4aae4717..27358aff 100644
              File extractDir = extractIfNeeded();
  
              /* Pass the extractDir path via an environment variable as getFilesDir() isn't directly
-@@ -207,10 +553,48 @@ public class BlenderActivity extends SDLActivity {
+@@ -207,10 +673,51 @@ public class BlenderActivity extends SDLActivity {
              homeDir.mkdir();
              Os.setenv("HOME", homeDir.getAbsolutePath(), true);
              Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
@@ -716,6 +836,9 @@ index 4aae4717..27358aff 100644
 +                        slog("heartbeat: process alive at " + stamp + " ms");
 +                        noteIfRunning();
 +                        publishStartupLog();
++                        if (stamp >= 45000L && !windowCameUp) {
++                            showFailureScreen();
++                        }
 +                    }
 +                }, delayMs);
 +            }
