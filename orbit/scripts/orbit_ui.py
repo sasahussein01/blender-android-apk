@@ -52,6 +52,23 @@ def _log_paths():
     return paths
 
 
+def _mark_running():
+    """Leave a marker next to the log once the window exists.
+
+    The Android side reads it at its heartbeats and remembers which driver and tunables got this far,
+    so a launch that dies is followed by the next configuration instead of the same one again.
+    """
+    try:
+        log_file = os.environ.get("ORBIT_LOG_FILE")
+        if not log_file:
+            return
+        marker = os.path.join(os.path.dirname(log_file), "orbit_ok.marker")
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write("orbit reached the window\n")
+    except Exception:
+        pass
+
+
 def _log(line):
     """Append one line to the files the user can send us. Never raises."""
     text = line.rstrip() + "\n"
@@ -135,6 +152,7 @@ def _apply():
         return None
     _state["done"] = True
     try:
+        _mark_running()
         _log("orbit: startup script reached, bpy " + getattr(bpy.app, "version_string", "?"))
         try:
             import gpu

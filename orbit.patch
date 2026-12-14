@@ -284,10 +284,10 @@ index 77591e2a..fbb4d5f0 100644
          // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
          // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-index 4aae4717..b219f3bc 100644
+index 4aae4717..27358aff 100644
 --- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
 +++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-@@ -31,9 +31,199 @@ import org.libsdl.app.SDLActivity;
+@@ -31,9 +31,333 @@ import org.libsdl.app.SDLActivity;
  public class BlenderActivity extends SDLActivity {
      private static final String LOG_TAG = "blender";
  
@@ -314,17 +314,155 @@ index 4aae4717..b219f3bc 100644
 +        }
 +    }
 +
-+    /* One optional plain-text file in Downloads, key=value per line, read before anything else runs.
-+     * It lets a device-side choice change the graphics driver without rebuilding the app:
-+     *   driver=vendor   use the phone's own driver instead of the bundled one
-+     *   driver=turnip   force the bundled driver
-+     *   tu_debug=tiled  leave Turnip's tiled rendering on (default is sysmem)
-+     * The file is optional; without it the defaults apply. */
-+    private void readDeviceSettings() {
++    /* Orbit's launch ladder.
++     *
++     * A phone that cannot start the app cannot tell us why, and every rebuild costs him a 300 MB
++     * download. So the app walks the configurations itself, one per launch, most likely first, and
++     * remembers the one that actually reached a window: 0 the bundled Turnip driver with tiled rendering
++     * off, 1 Turnip with tiled rendering on, 2 the phone's own driver. A launch that dies never reaches
++     * the heartbeat that records success, so the next launch moves to the next step by itself.
++     *
++     * An optional plain-text file in Downloads, orbit-settings.txt, overrides the ladder:
++     *   driver=vendor|turnip    pick the driver outright
++     *   tu_debug=sysmem|tiled   Turnip tunables, "tiled" means leave tiling on
++     *   ladder=off              keep the current choice, never advance
++     */
++    private static final String[] LADDER_DRIVER = {"turnip", "turnip", "vendor"};
++    private static final String[] LADDER_TU_DEBUG = {"sysmem", "tiled", ""};
++
++    private int ladderStep = 0;
++    private boolean ladderLocked = false;
++
++    private File ladderStateFile() {
++        return new File(getFilesDir(), "orbit-ladder.txt");
++    }
++
++    private String readLadderState() {
++        try {
++            File file = ladderStateFile();
++            if (!file.isFile()) {
++                return "";
++            }
++            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
++        }
++        catch (Throwable e) {
++            return "";
++        }
++    }
++
++    private void writeLadderState(String state) {
++        try {
++            Files.write(ladderStateFile().toPath(), state.getBytes(StandardCharsets.UTF_8));
++        }
++        catch (Throwable e) {
++            slog("ladder: could not save state (" + e + ")");
++        }
++    }
++
++    private File successMarker() {
++        File dir = (startupLogFile != null) ? startupLogFile.getParentFile() : null;
++        return (dir == null) ? null : new File(dir, "orbit_ok.marker");
++    }
++
++    /* Decide this launch's driver and Turnip tunables, and say so in the log. */
++    private void resolveDriverChoice() {
++        File marker = successMarker();
++        if (marker != null && marker.isFile() && !marker.delete()) {
++            slog("ladder: could not clear the previous success marker");
++        }
++
++        String state = readLadderState();
++        slog("ladder: saved state is '" + (state.isEmpty() ? "none" : state) + "'");
++        if (state.startsWith("winner:")) {
++            ladderStep = parseStep(state.substring("winner:".length()));
++            ladderLocked = true;
++        }
++        else if (state.startsWith("attempt:")) {
++            ladderStep = parseStep(state.substring("attempt:".length())) + 1;
++        }
++        else {
++            ladderStep = 0;
++        }
++
++        String driver = null;
++        String tuDebug = null;
++        String text = readSettingsFile();
++        if (text != null) {
++            for (String line : text.split("\n")) {
++                String trimmed = line.trim();
++                int equals = trimmed.indexOf('=');
++                if (equals <= 0) {
++                    continue;
++                }
++                String key = trimmed.substring(0, equals).trim().toLowerCase(java.util.Locale.US);
++                String value = trimmed.substring(equals + 1).trim();
++                slog("settings: " + key + "=" + value);
++                if (key.equals("driver")) {
++                    driver = value;
++                }
++                else if (key.equals("tu_debug")) {
++                    tuDebug = value;
++                }
++                else if (key.equals("ladder") && value.equals("off")) {
++                    ladderLocked = true;
++                }
++            }
++        }
++        if (driver != null) {
++            ladderLocked = true;
++            if (driver.equals("vendor")) {
++                ladderStep = 2;
++            }
++            else {
++                ladderStep = (tuDebug != null && tuDebug.equals("tiled")) ? 1 : 0;
++            }
++        }
++
++        if (ladderStep >= LADDER_DRIVER.length) {
++            ladderStep = LADDER_DRIVER.length - 1;
++        }
++        if (ladderStep < 0) {
++            ladderStep = 0;
++        }
++        if (driver == null) {
++            driver = LADDER_DRIVER[ladderStep];
++        }
++        if (tuDebug == null) {
++            tuDebug = LADDER_TU_DEBUG[ladderStep];
++        }
++
++        /* "tiled" is the ladder's shorthand for leaving Turnip's tiled rendering on, which is an empty
++         * TU_DEBUG. An empty variable that is set is how that is passed down. */
++        String tuDebugValue = tuDebug.equals("tiled") ? "" : tuDebug;
++        try {
++            Os.setenv("ORBIT_DRIVER", driver, true);
++            Os.setenv("ORBIT_TU_DEBUG", tuDebugValue, true);
++        }
++        catch (Throwable e) {
++            slog("ladder: could not set the driver environment (" + e + ")");
++        }
++        if (!ladderLocked) {
++            writeLadderState("attempt:" + ladderStep);
++        }
++        slog("ladder: launch " + ladderStep + " of " + (LADDER_DRIVER.length - 1) +
++             (ladderLocked ? " (fixed by a remembered success or by orbit-settings.txt)" : "") +
++             ", driver=" + driver + ", tu_debug=" + (tuDebugValue.isEmpty() ? "(tiled)" : tuDebugValue));
++    }
++
++    private static int parseStep(String value) {
++        try {
++            return Integer.parseInt(value.trim());
++        }
++        catch (Throwable e) {
++            return 0;
++        }
++    }
++
++    /* The optional override file in Downloads. Returns null when there is none. */
++    private String readSettingsFile() {
 +        try {
 +            android.net.Uri collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
 +            String[] projection = {android.provider.MediaStore.MediaColumns._ID};
-+            String text = null;
 +            try (android.database.Cursor cursor = getContentResolver().query(
 +                     collection,
 +                     projection,
@@ -332,8 +470,8 @@ index 4aae4717..b219f3bc 100644
 +                     new String[] {"orbit-settings.txt"},
 +                     null)) {
 +                if (cursor == null || !cursor.moveToFirst()) {
-+                    slog("settings: no orbit-settings.txt in Downloads, defaults apply");
-+                    return;
++                    slog("settings: no orbit-settings.txt in Downloads");
++                    return null;
 +                }
 +                android.net.Uri item = android.content.ContentUris.withAppendedId(
 +                    collection, cursor.getLong(0));
@@ -347,29 +485,25 @@ index 4aae4717..b219f3bc 100644
 +                        }
 +                    }
 +                }
-+                text = builder.toString();
-+            }
-+            for (String line : text.split("\n")) {
-+                String trimmed = line.trim();
-+                int equals = trimmed.indexOf('=');
-+                if (equals <= 0) {
-+                    continue;
-+                }
-+                String key = trimmed.substring(0, equals).trim().toLowerCase(java.util.Locale.US);
-+                String value = trimmed.substring(equals + 1).trim();
-+                if (key.equals("driver")) {
-+                    Os.setenv("ORBIT_DRIVER", value, true);
-+                    slog("settings: driver=" + value);
-+                }
-+                else if (key.equals("tu_debug")) {
-+                    Os.setenv("ORBIT_TU_DEBUG", value, true);
-+                    slog("settings: tu_debug=" + value);
-+                }
++                slog("settings: orbit-settings.txt found (" + builder.length() + " bytes)");
++                return builder.toString();
 +            }
 +        }
 +        catch (Throwable e) {
 +            slog("settings: could not read orbit-settings.txt (" + e + ")");
++            return null;
 +        }
++    }
++
++    /* Called from the heartbeats: a window exists once the Python startup script has written its marker. */
++    private void noteIfRunning() {
++        File marker = successMarker();
++        if (marker == null || !marker.isFile()) {
++            return;
++        }
++        slog("ladder: launch " + ladderStep + " reached a window, remembering it as the working one");
++        writeLadderState("winner:" + ladderStep);
++        ladderLocked = true;
 +    }
 +
 +    private static String freeSpace(File dir) {
@@ -487,7 +621,7 @@ index 4aae4717..b219f3bc 100644
          return new String[] {
              "SDL3",
              "blender",
-@@ -72,6 +262,18 @@ public class BlenderActivity extends SDLActivity {
+@@ -72,6 +396,18 @@ public class BlenderActivity extends SDLActivity {
          catch (IOException e) {
              Log.e(LOG_TAG, "Failed to copy blend file from Android file browser", e);
          }
@@ -506,7 +640,7 @@ index 4aae4717..b219f3bc 100644
          return arguments.toArray(new String[0]);
      }
  
-@@ -142,15 +344,19 @@ public class BlenderActivity extends SDLActivity {
+@@ -142,15 +478,19 @@ public class BlenderActivity extends SDLActivity {
          if (extractDir.isDirectory()
              && stampFile.isFile()
              && stampToken.equals(new String(Files.readAllBytes(stampFile.toPath()), StandardCharsets.UTF_8))) {
@@ -526,12 +660,12 @@ index 4aae4717..b219f3bc 100644
  
          /* Written last to ensure an interrupted extraction leaves no stamp and re-runs on the next launch. */
          Files.write(stampFile.toPath(), stampToken.getBytes(StandardCharsets.UTF_8));
-@@ -190,7 +396,13 @@ public class BlenderActivity extends SDLActivity {
+@@ -190,7 +530,13 @@ public class BlenderActivity extends SDLActivity {
  
      @Override
      protected void onCreate(Bundle savedInstanceState) {
 +        slog("onCreate: entered");
-+        readDeviceSettings();
++        resolveDriverChoice();
 +        /* Publish at once: a native failure a second or two later kills the process before any delayed
 +         * copy could run, and then the only evidence would be a file the user cannot reach. */
 +        publishStartupLog();
@@ -540,7 +674,7 @@ index 4aae4717..b219f3bc 100644
              File extractDir = extractIfNeeded();
  
              /* Pass the extractDir path via an environment variable as getFilesDir() isn't directly
-@@ -207,10 +419,47 @@ public class BlenderActivity extends SDLActivity {
+@@ -207,10 +553,48 @@ public class BlenderActivity extends SDLActivity {
              homeDir.mkdir();
              Os.setenv("HOME", homeDir.getAbsolutePath(), true);
              Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
@@ -580,6 +714,7 @@ index 4aae4717..b219f3bc 100644
 +                    @Override
 +                    public void run() {
 +                        slog("heartbeat: process alive at " + stamp + " ms");
++                        noteIfRunning();
 +                        publishStartupLog();
 +                    }
 +                }, delayMs);
@@ -676,10 +811,10 @@ index 991376b9..cd4ccd4c 100644
  </resources>
 diff --git a/scripts/startup/orbit_ui.py b/scripts/startup/orbit_ui.py
 new file mode 100644
-index 00000000..00582b84
+index 00000000..cd756b38
 --- /dev/null
 +++ b/scripts/startup/orbit_ui.py
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,187 @@
 +# SPDX-License-Identifier: GPL-2.0-or-later
 +"""Orbit: the phone look and the phone scale.
 +
@@ -732,6 +867,23 @@ index 00000000..00582b84
 +        pass
 +    paths.append(os.path.join(config, "orbit_startup.log"))
 +    return paths
++
++
++def _mark_running():
++    """Leave a marker next to the log once the window exists.
++
++    The Android side reads it at its heartbeats and remembers which driver and tunables got this far,
++    so a launch that dies is followed by the next configuration instead of the same one again.
++    """
++    try:
++        log_file = os.environ.get("ORBIT_LOG_FILE")
++        if not log_file:
++            return
++        marker = os.path.join(os.path.dirname(log_file), "orbit_ok.marker")
++        with open(marker, "w", encoding="utf-8") as handle:
++            handle.write("orbit reached the window\n")
++    except Exception:
++        pass
 +
 +
 +def _log(line):
@@ -817,6 +969,7 @@ index 00000000..00582b84
 +        return None
 +    _state["done"] = True
 +    try:
++        _mark_running()
 +        _log("orbit: startup script reached, bpy " + getattr(bpy.app, "version_string", "?"))
 +        try:
 +            import gpu
