@@ -284,10 +284,10 @@ index 77591e2a..fbb4d5f0 100644
          // Passed by the `gradle_assemble` CMake target defined in platform_android_gradle.cmake.
          // TODO: Could also be baked in the gradle.properties file instead of being passed on invocation.
 diff --git a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-index 4aae4717..9983efeb 100644
+index 4aae4717..b219f3bc 100644
 --- a/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
 +++ b/release/android/app/src/main/java/org/blender/blender/BlenderActivity.java
-@@ -31,9 +31,141 @@ import org.libsdl.app.SDLActivity;
+@@ -31,9 +31,199 @@ import org.libsdl.app.SDLActivity;
  public class BlenderActivity extends SDLActivity {
      private static final String LOG_TAG = "blender";
  
@@ -311,6 +311,64 @@ index 4aae4717..9983efeb 100644
 +            out.flush();
 +        }
 +        catch (Throwable ignored) {
++        }
++    }
++
++    /* One optional plain-text file in Downloads, key=value per line, read before anything else runs.
++     * It lets a device-side choice change the graphics driver without rebuilding the app:
++     *   driver=vendor   use the phone's own driver instead of the bundled one
++     *   driver=turnip   force the bundled driver
++     *   tu_debug=tiled  leave Turnip's tiled rendering on (default is sysmem)
++     * The file is optional; without it the defaults apply. */
++    private void readDeviceSettings() {
++        try {
++            android.net.Uri collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
++            String[] projection = {android.provider.MediaStore.MediaColumns._ID};
++            String text = null;
++            try (android.database.Cursor cursor = getContentResolver().query(
++                     collection,
++                     projection,
++                     android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
++                     new String[] {"orbit-settings.txt"},
++                     null)) {
++                if (cursor == null || !cursor.moveToFirst()) {
++                    slog("settings: no orbit-settings.txt in Downloads, defaults apply");
++                    return;
++                }
++                android.net.Uri item = android.content.ContentUris.withAppendedId(
++                    collection, cursor.getLong(0));
++                StringBuilder builder = new StringBuilder();
++                try (java.io.InputStream in = getContentResolver().openInputStream(item)) {
++                    if (in != null) {
++                        byte[] buffer = new byte[4096];
++                        int read;
++                        while ((read = in.read(buffer)) > 0) {
++                            builder.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
++                        }
++                    }
++                }
++                text = builder.toString();
++            }
++            for (String line : text.split("\n")) {
++                String trimmed = line.trim();
++                int equals = trimmed.indexOf('=');
++                if (equals <= 0) {
++                    continue;
++                }
++                String key = trimmed.substring(0, equals).trim().toLowerCase(java.util.Locale.US);
++                String value = trimmed.substring(equals + 1).trim();
++                if (key.equals("driver")) {
++                    Os.setenv("ORBIT_DRIVER", value, true);
++                    slog("settings: driver=" + value);
++                }
++                else if (key.equals("tu_debug")) {
++                    Os.setenv("ORBIT_TU_DEBUG", value, true);
++                    slog("settings: tu_debug=" + value);
++                }
++            }
++        }
++        catch (Throwable e) {
++            slog("settings: could not read orbit-settings.txt (" + e + ")");
 +        }
 +    }
 +
@@ -429,7 +487,7 @@ index 4aae4717..9983efeb 100644
          return new String[] {
              "SDL3",
              "blender",
-@@ -72,6 +204,18 @@ public class BlenderActivity extends SDLActivity {
+@@ -72,6 +262,18 @@ public class BlenderActivity extends SDLActivity {
          catch (IOException e) {
              Log.e(LOG_TAG, "Failed to copy blend file from Android file browser", e);
          }
@@ -448,7 +506,7 @@ index 4aae4717..9983efeb 100644
          return arguments.toArray(new String[0]);
      }
  
-@@ -142,15 +286,19 @@ public class BlenderActivity extends SDLActivity {
+@@ -142,15 +344,19 @@ public class BlenderActivity extends SDLActivity {
          if (extractDir.isDirectory()
              && stampFile.isFile()
              && stampToken.equals(new String(Files.readAllBytes(stampFile.toPath()), StandardCharsets.UTF_8))) {
@@ -468,17 +526,21 @@ index 4aae4717..9983efeb 100644
  
          /* Written last to ensure an interrupted extraction leaves no stamp and re-runs on the next launch. */
          Files.write(stampFile.toPath(), stampToken.getBytes(StandardCharsets.UTF_8));
-@@ -190,7 +338,9 @@ public class BlenderActivity extends SDLActivity {
+@@ -190,7 +396,13 @@ public class BlenderActivity extends SDLActivity {
  
      @Override
      protected void onCreate(Bundle savedInstanceState) {
 +        slog("onCreate: entered");
++        readDeviceSettings();
++        /* Publish at once: a native failure a second or two later kills the process before any delayed
++         * copy could run, and then the only evidence would be a file the user cannot reach. */
++        publishStartupLog();
          try {
 +            slog("onCreate: extract step starting");
              File extractDir = extractIfNeeded();
  
              /* Pass the extractDir path via an environment variable as getFilesDir() isn't directly
-@@ -207,10 +357,42 @@ public class BlenderActivity extends SDLActivity {
+@@ -207,10 +419,47 @@ public class BlenderActivity extends SDLActivity {
              homeDir.mkdir();
              Os.setenv("HOME", homeDir.getAbsolutePath(), true);
              Os.setenv("TMPDIR", getCacheDir().getAbsolutePath(), true);
@@ -488,6 +550,7 @@ index 4aae4717..9983efeb 100644
 +                Os.setenv("ORBIT_LOG_FILE", startupLogFile.getAbsolutePath(), true);
 +            }
 +            slog("onCreate: environment set, HOME=" + homeDir.getAbsolutePath());
++            publishStartupLog();
 +        } catch (Throwable e) {
 +            slog("FATAL extract step failed:\n" + Log.getStackTraceString(e));
 +            publishStartupLog();
@@ -496,6 +559,7 @@ index 4aae4717..9983efeb 100644
  
 -        super.onCreate(savedInstanceState);
 +        slog("onCreate: calling SDLActivity.onCreate (loads libSDL3, libblender, then the native main)");
++        publishStartupLog();
 +        try {
 +            super.onCreate(savedInstanceState);
 +        }
@@ -504,15 +568,18 @@ index 4aae4717..9983efeb 100644
 +            publishStartupLog();
 +            throw e;
 +        }
-+        slog("onCreate: SDLActivity.onCreate returned");
++        slog("onCreate: SDLActivity.onCreate returned, native main is running");
++        publishStartupLog();
 +
 +        /* Publish the log once the app has had time to reach Blender's Python startup, and again later for
 +         * the case where the native side dies after the window was created. */
-+        for (long delayMs : new long[] {8000L, 20000L}) {
++        for (long delayMs : new long[] {1000L, 3000L, 8000L, 20000L, 45000L}) {
 +            try {
++                final long stamp = delayMs;
 +                new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
 +                    @Override
 +                    public void run() {
++                        slog("heartbeat: process alive at " + stamp + " ms");
 +                        publishStartupLog();
 +                    }
 +                }, delayMs);
@@ -783,7 +850,7 @@ index 00000000..00582b84
 +
 +register()
 diff --git a/source/blender/gpu/vulkan/vk_backend.cc b/source/blender/gpu/vulkan/vk_backend.cc
-index 006be056..21bed13e 100644
+index 006be056..3511b8bc 100644
 --- a/source/blender/gpu/vulkan/vk_backend.cc
 +++ b/source/blender/gpu/vulkan/vk_backend.cc
 @@ -10,6 +10,15 @@
@@ -802,7 +869,7 @@ index 006be056..21bed13e 100644
  #include "BLI_path_utils.hh"
  #include "BLI_string.hh"
  #include "BLI_threads.hh"
-@@ -224,11 +233,105 @@ static void vk_restrict_loader_layers()
+@@ -224,11 +233,118 @@ static void vk_restrict_loader_layers()
    BLI_setenv("VK_LOADER_LAYERS_ALLOW", allowed_layers.str().c_str());
  }
  
@@ -845,6 +912,12 @@ index 006be056..21bed13e 100644
 +  /* Only the Turnip flavour of the APK ships the driver, so its presence is what selects it.
 +   * `debug.blender.turnip` overrides the choice either way, which is how the vendor driver is
 +   * forced for comparison on a device that has both. */
++  const char *driver_override = getenv("ORBIT_DRIVER");
++  if (driver_override != nullptr && STREQ(driver_override, "vendor")) {
++    CLOG_INFO(&LOG, "Turnip: disabled by orbit-settings.txt, using the vendor driver");
++    return false;
++  }
++
 +  char prop[PROP_VALUE_MAX] = {};
 +  const bool use_turnip = (__system_property_get("debug.blender.turnip", prop) > 0) ?
 +                              (atoi(prop) != 0) :
@@ -858,10 +931,17 @@ index 006be056..21bed13e 100644
 +   * memory instead. Mesa reads its tunables from the environment before system properties, and
 +   * an app may not read the vendor.* ones, which makes this the only way to reach them. */
 +  char tu_debug[PROP_VALUE_MAX] = {};
-+  if (__system_property_get("debug.blender.tu_debug", tu_debug) <= 0) {
++  const char *tu_debug_env = getenv("ORBIT_TU_DEBUG");
++  if (tu_debug_env != nullptr) {
++    /* Set from orbit-settings.txt; an empty value means leave tiling on. */
++    snprintf(tu_debug, sizeof(tu_debug), "%s", tu_debug_env);
++  }
++  else if (__system_property_get("debug.blender.tu_debug", tu_debug) <= 0) {
 +    snprintf(tu_debug, sizeof(tu_debug), "%s", "sysmem");
 +  }
-+  BLI_setenv("TU_DEBUG", tu_debug);
++  if (tu_debug[0] != '\0') {
++    BLI_setenv("TU_DEBUG", tu_debug);
++  }
 +
 +  void *libvulkan = adrenotools_open_libvulkan(RTLD_NOW,
 +                                               ADRENOTOOLS_DRIVER_CUSTOM,
