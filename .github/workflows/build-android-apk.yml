@@ -99,6 +99,14 @@ jobs:
           echo "JAVA_HOME is $JDK"
 
       - name: Build the APK
+        env:
+          # A fixed key, committed in this repository, so every build installs over the last one.
+          # Without it their packaging generates a throwaway debug key per run and Android refuses
+          # the update with INSTALL_FAILED_UPDATE_INCOMPATIBLE.
+          BLENDER_ANDROID_KEYSTORE: ${{ github.workspace }}/orbit/orbit-release.keystore
+          BLENDER_ANDROID_KEY_ALIAS: orbit
+          BLENDER_ANDROID_KEYSTORE_PASS: ORBIT_KEYSTORE_PASS
+          ORBIT_KEYSTORE_PASS: orbitrelease2026
         run: |
           cd blender
           build_files/android/build_apk.sh full
@@ -106,11 +114,11 @@ jobs:
       - name: Show what was built
         if: always()
         run: |
-          find /home/runner/work -name '*.apk' -printf '%p %s bytes\n' 2>/dev/null | head -20 || true
+          find "$GITHUB_WORKSPACE" -name '*.apk' -printf '%p %s bytes\n' 2>/dev/null | head -20 || true
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
           name: orbit-android-apk
-          path: /home/runner/work/blender-android-apk/blender_build_android/android_apk_stage_full/*.apk
+          path: ${{ github.workspace }}/blender_build_android/android_apk_stage_full/*.apk
           if-no-files-found: error

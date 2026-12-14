@@ -53,3 +53,11 @@ workflow, but they remain the corresponding source for those releases.
 Blender is GPL-2.0-or-later, and so is this build and everything in `orbit/`. The bundled Mesa Turnip
 driver used in earlier releases is MIT. Corresponding source for every release is this repository plus
 the pinned upstream commits above.
+
+## Signing
+
+`orbit/orbit-release.keystore` is committed here on purpose: Android only installs an update over an
+app signed with the same key, and a per-run throwaway key would make every build an uninstall first.
+It is a self-signed key for an unofficial personal build, alias `orbit`, and it is public, which means
+anyone could sign something that installs over this app. Nothing here is distributed as trusted
+software, so that is the trade.
