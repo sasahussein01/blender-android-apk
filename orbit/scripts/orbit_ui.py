@@ -31,13 +31,13 @@ _state = {"done": False}
 def _log_paths():
     """Every file this script writes, most useful first.
 
-    ``ORBIT_LOG_FILE`` is set by the Android activity to the launch log it publishes to Downloads, so the
-    Java and Python halves of a launch land in one file. The config directory is the fallback.
+    ``ORBIT_MARKER_FILE`` is set by the Android activity to a path in the app's private storage;
+    the startup log belongs next to it. The config directory is the fallback.
     """
     paths = []
-    env_path = os.environ.get("ORBIT_LOG_FILE")
-    if env_path:
-        paths.append(env_path)
+    marker = os.environ.get("ORBIT_MARKER_FILE")
+    if marker:
+        paths.append(os.path.join(os.path.dirname(marker), "orbit_ui.log"))
     try:
         config = bpy.utils.user_resource("CONFIG", create=True)
     except Exception:
@@ -48,21 +48,21 @@ def _log_paths():
         os.makedirs(config, exist_ok=True)
     except Exception:
         pass
-    paths.append(os.path.join(config, "orbit_startup.log"))
+    paths.append(os.path.join(config, "orbit_ui.log"))
     return paths
 
 
 def _mark_running():
-    """Leave a marker next to the log once the window exists.
+    """Leave a marker once the window exists.
 
-    The Android side reads it at its heartbeats and remembers which driver and tunables got this far,
-    so a launch that dies is followed by the next configuration instead of the same one again.
+    The Android side checks for this file when the activity is asked to finish: without it the
+    engine never brought a window up, and the app shows the startup log on screen instead of
+    closing silently.
     """
     try:
-        log_file = os.environ.get("ORBIT_LOG_FILE")
-        if not log_file:
+        marker = os.environ.get("ORBIT_MARKER_FILE")
+        if not marker:
             return
-        marker = os.path.join(os.path.dirname(log_file), "orbit_ok.marker")
         with open(marker, "w", encoding="utf-8") as handle:
             handle.write("orbit reached the window\n")
     except Exception:

@@ -1,74 +1,55 @@
-# Blender for Android: build an APK from Blender's own `android` branch
+# Orbit - Blender for Android, rebranded
 
-This repository does one thing: it builds Blender's official Android branch into an installable
-arm64 APK on a GitHub Actions runner, so the build does not have to happen on a single-core machine.
+Orbit is an unofficial Android build of [Blender](https://www.blender.org/), renamed and restyled.
+It is not made or endorsed by the Blender Foundation.
 
-It is not a fork of Blender and it carries no Blender source. The workflow clones Blender from
-`projects.blender.org`, applies three small patches, fetches Blender's own prebuilt dependency
-libraries, and builds.
+## What this build is built from
 
-## What the workflow does
+The app is built from the community Android port [simfeo/blender](https://github.com/simfeo/blender),
+which is the version of the port that runs on phones whose Vulkan driver stops at 1.1 - Adreno 618 and
+its siblings included. That port is a fork of Blender's own Android branch with the device support
+work that makes those phones start at all.
 
-1. Installs a host toolchain: GCC 14 (Blender 5.x requires GCC 14 or newer for its build-time
-   code generators), Ninja, git-lfs, JDK 17.
-2. Clones `blender/blender` branch `android` (shallow), plus the two prebuilt library sets Blender
-   needs: `lib-android_arm64` (the cross-compiled dependencies) and `lib-linux_x64` (the host
-   libraries its code-generation tools link against, which `make update` deliberately skips).
-3. Applies `blender-android.patch`.
-4. Copies the newer Vulkan headers from the host library set over the NDK's older ones.
-5. Installs Android NDK r29 and the SDK platform 36 / build-tools 36. The NDK version is not
-   arbitrary: Blender's prebuilt Android libraries are built with LLVM 20.1.8 (see
-   `lib/android_arm64/deps.md`), so their libc++ symbols only resolve against NDK r29. With NDK
-   r27 the final link of `libblender.so` fails on `std::__ndk1::__hash_memory`.
-6. Runs `make android release ninja`, then `ninja gradle_assemble`, and uploads the APK as an
-   artifact.
+Base commit, pinned:
 
-## The three patches
+```
+repository: https://github.com/simfeo/blender.git
+branch:     android
+commit:     ee5957e36dc9330f84fa0b8569748f98b05233d9   (30 Nov 2026)
+```
 
-`blender-android.patch` contains all of them; they are upstream Blender source, nothing private.
+Our changes on top of it are in `orbit/`, applied by `orbit/apply_orbit.py`:
 
-1. **`paint_image_3d.cc`: replace `std::atomic_ref` with `__atomic` builtins.**
-   libc++ only gained `std::atomic_ref` in LLVM 19, so an older NDK cannot compile it. The file
-   uses it for a tile-pushed flag, so the code does not compile against the NDK as shipped. The
-   replacement is the same atomic load/store with acquire/release ordering, via the compiler
-   builtins that have existed for decades.
+| Path (inside the Blender tree) | Change |
+| --- | --- |
+| `build_files/android/apk/app/src/main/AndroidManifest.xml` | app id `org.orbit.app`, label `Orbit`, theme `Theme.Orbit` |
+| `build_files/android/apk/app/src/main/res/values/themes.xml` | flat light launch background `#F6F7FA`, no translucency |
+| `build_files/android/apk/app/src/main/res/values/ic_launcher_background.xml` | same background for the adaptive icon |
+| `build_files/android/apk/app/src/main/res/drawable/ic_launcher_foreground.xml` | Orbit mark: ring and dot |
+| `build_files/android/apk/app/src/main/res/drawable/ic_launcher_monochrome.xml` | the same mark, single colour |
+| `build_files/android/apk/app/src/main/res/drawable/ic_splash_logo.xml` | the same mark for the system splash |
+| `build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java` | a launch that fails shows its startup log on screen with a copy button instead of closing silently |
+| `scripts/startup/orbit_ui.py` | phone scale and the light theme, applied once per launch |
+| `source/blender/windowmanager/intern/wm_window.cc` | window title `Orbit` |
 
-2. **`kdtree.cc`: add the `template` keyword to a dependent template call.**
-   `allocator->allocate_array<Node>` is not valid C++ for a dependent name; GCC 14 accepts it,
-   Clang rejects it. This only matters when the build-time tools are compiled with Clang, which is
-   the case if you follow Blender's own recommendation of Clang 17+.
+Nothing else is changed. The Vulkan 1.1 compatibility work, the touch interface and every device fix
+belong to the base tree.
 
-3. **`CMakeLists.txt`: lower the GCC version check from 14 to 11.**
-   Only needed if the host compiler is older than GCC 14. The workflow installs GCC 14, so this
-   patch is a no-op there and exists for anyone building on an older host.
+## Building
 
-## Running it
+`.github/workflows/build-android-apk.yml` does it: fetch the pinned base commit and its prebuilt
+libraries, apply `orbit/`, install NDK r30 and build-tools 35.0.1, then run the base tree's own
+`build_files/android/build_apk.sh full`.
 
-Push to `main` or run the workflow manually from the Actions tab. The APK arrives as the
-`blender-android-apk` artifact. Expect roughly 1 to 1.5 hours on a 4-core runner.
+## Earlier builds
 
-## Known limits of the result
-
-- The APK is **stock Blender** with upstream's SDL window layer: arm64 only, Android 12 or newer,
-  and it needs a Vulkan driver. There is no OpenGL fallback.
-- Upstream's Android layer has **pen input but no finger gestures** (the only touch-aware path is
-  `GHOST_SystemSDL.cc`, `SDL_PenTouchEvent`). Finger gestures and the touch-oriented UI live in the
-  `android-demo` branch (`Brainzman/blender`) and in community builds such as `simfeo/blender`.
-- The build is signed with a debug key, so it installs as its own app and does not update over a
-  community build.
-
-## What this build is, exactly
-
-- Upstream: `https://projects.blender.org/blender/blender` branch `android`, commit
-  `2ca6aa7b2800179e5e80ceff261168b274265e7a` (30 Nov 2026), plus `blender-android.patch`.
-- Output: `org.blender.blender`, versionName `5.3.0-alpha`, arm64-v8a only, minSdk 29
-  (Android 10+), targetSdk 36, about 306 MiB, signed with Gradle's debug key.
-- Toolchain: GCC 14 for the host code generators, Android NDK r30, SDK platform 36 and
-  build-tools 36, JDK 17.
+Releases up to v0.4 were built from Blender's own Android branch (`projects.blender.org`, commit
+`2ca6aa7b2800179e5e80ceff261168b274265e7a`) with the patches still kept here for reference:
+`blender-android.patch`, `patches/` and `orbit.patch`. They are superseded and no longer used by the
+workflow, but they remain the corresponding source for those releases.
 
 ## Licence
 
-Blender is GPL-2.0-or-later. Any build produced from this repository is a modified Blender and,
-if it is shared with anyone, the corresponding source has to travel with it: that means this
-repository (the patches and the exact workflow) plus the upstream commit named above, which
-together reproduce the binary. Do not redistribute a build from here without them.
+Blender is GPL-2.0-or-later, and so is this build and everything in `orbit/`. The bundled Mesa Turnip
+driver used in earlier releases is MIT. Corresponding source for every release is this repository plus
+the pinned upstream commits above.

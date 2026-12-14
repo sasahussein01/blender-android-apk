@@ -21,147 +21,71 @@ jobs:
       - name: Install host build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build git-lfs unzip curl ccache
-          # Mesa Turnip needs bison/flex and a host glslangValidator; patchelf fixes the
-          # driver's soname while staging it into the APK.
-          sudo apt-get install -y bison flex patchelf python3-pip
+          sudo apt-get install -y ninja-build git-lfs unzip curl zip patchelf python3-pip
           sudo apt-get install -y gcc-14 g++-14
           sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 \
             --slave /usr/bin/g++ g++ /usr/bin/g++-14
           git lfs install --skip-repo
           gcc --version | head -1
+          cmake --version | head -1
           ninja --version
 
-      - name: Fetch Blender android branch and prebuilt libraries
-        run: |
-          git clone --depth 1 --single-branch --branch android \
-            https://projects.blender.org/blender/blender.git blender
-          git clone --depth 1 https://projects.blender.org/blender/lib-android_arm64.git blender/lib/android_arm64
-          git clone --depth 1 https://projects.blender.org/blender/lib-linux_x64.git blender/lib/linux_x64
-          du -sh blender/lib/android_arm64 blender/lib/linux_x64
-          echo "BLENDER_ANDROID_COMMIT=$(git -C blender rev-parse HEAD)" >> "$GITHUB_ENV"
-
-      - name: Apply patches
-        run: |
-          cd blender
-          git apply --verbose ../blender-android.patch
-          git apply --verbose ../orbit.patch
-          # The NDK's Vulkan headers can be older than what GHOST's Vulkan backend uses.
-          # Put the headers Blender's own libraries were built against in front of them.
-          cp -a lib/linux_x64/vulkan/include/. lib/android_arm64/vulkan/include/
-
-      - name: Apply the Orbit identity assets
-        run: |
-          cd blender
-          cp ../orbit/assets/splash.png release/datafiles/splash.png
-          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            cp ../orbit/assets/mipmap-$d/ic_launcher.webp release/android/app/src/main/res/mipmap-$d/ic_launcher.webp
-            cp ../orbit/assets/mipmap-$d/ic_launcher_round.webp release/android/app/src/main/res/mipmap-$d/ic_launcher_round.webp
-          done
-          ls -l release/datafiles/splash.png release/android/app/src/main/res/mipmap-xxhdpi/
-
-      - name: Install Android NDK
-        run: |
-          # Blender derives the SDK directory from the NDK path (${ANDROID_NDK_ROOT}/../..),
-          # so the NDK must live at $ANDROID_HOME/ndk/<version>, not in a temp directory.
-          curl -sSLo "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r30-linux.zip
-          mkdir -p "$ANDROID_HOME/ndk"
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$ANDROID_HOME/ndk"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/android-ndk-r30" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          ls "$ANDROID_HOME/ndk"
-
-      - name: Restore the Turnip driver cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            /home/runner/turnip-deps/mesa-26.2.3/out
-            /home/runner/turnip-deps/libadrenotools-8fae8ce254df
-          key: turnip-mesa-26.2.3-adrenotools-8fae8ce254df-v1
-
-      - name: Build Mesa Turnip and libadrenotools
+      - name: Fetch the Blender Android base and its prebuilt libraries
+        env:
+          BASE_SHA: ee5957e36dc9330f84fa0b8569748f98b05233d9
         run: |
           set -euxo pipefail
-          DEPS="$HOME/turnip-deps"
-          MESA_TAG=mesa-26.2.3
-          ADR_REV=8fae8ce254dfc1344527e05301e43f37dea2df80
-          ADR_DIR="$DEPS/libadrenotools-${ADR_REV:0:12}"
-          MESA_DIR="$DEPS/$MESA_TAG"
-          DRIVER="$MESA_DIR/out/libvulkan_freedreno.so"
-          LLVM_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          API=29
-          mkdir -p "$DEPS"
+          # The base is the community fork that runs on Vulkan 1.1 Adreno drivers. Pinned by
+          # commit, and recorded in README.md next to our own changes.
+          mkdir blender
+          cd blender
+          git init -q
+          git remote add origin https://github.com/simfeo/blender.git
+          git fetch --depth 1 origin "$BASE_SHA"
+          git checkout -q FETCH_HEAD
+          git log --oneline -1
 
-          if [ ! -f "$ADR_DIR/build/libadrenotools.a" ]; then
-            git clone https://github.com/bylaws/libadrenotools "$ADR_DIR"
-            git -C "$ADR_DIR" checkout --quiet "$ADR_REV"
-            git -C "$ADR_DIR" submodule update --init --recursive
-            cmake -S "$ADR_DIR" -B "$ADR_DIR/build" -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-$API" \
-              -DCMAKE_BUILD_TYPE=Release
-            ninja -C "$ADR_DIR/build"
-          fi
+          LIB_ANDROID=$(git ls-tree HEAD lib/android_arm64 | awk '{print $3}')
+          LIB_LINUX=$(git ls-tree HEAD lib/linux_x64 | awk '{print $3}')
+          echo "lib/android_arm64 $LIB_ANDROID"
+          echo "lib/linux_x64 $LIB_LINUX"
 
-          if [ ! -f "$DRIVER" ]; then
-            PYTOOLS="$DEPS/pytools"
-            if [ ! -f "$PYTOOLS/bin/meson" ]; then
-              python3 -m pip install --quiet --target "$PYTOOLS" \
-                "meson==1.9.1" mako pyyaml packaging
-            fi
-            export PYTHONPATH="$PYTOOLS${PYTHONPATH:+:$PYTHONPATH}"
-            if ! command -v glslangValidator >/dev/null 2>&1; then
-              GLSLANG="$DEPS/glslang"
-              mkdir -p "$GLSLANG"
-              curl -fsSL "https://github.com/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-linux-x86_64-release.tar.gz" \
-                | tar -xz -C "$GLSLANG"
-              export PATH="$GLSLANG/bin:$PATH"
-            fi
-            if [ ! -d "$MESA_DIR/src/.git" ]; then
-              git clone --depth 1 --branch "$MESA_TAG" \
-                https://gitlab.freedesktop.org/mesa/mesa.git "$MESA_DIR/src"
-            fi
-            CROSS="$MESA_DIR/android-cross.ini"
-            cat > "$CROSS" <<EOF
-          [binaries]
-          c = ['$LLVM_BIN/clang', '--target=aarch64-linux-android$API']
-          cpp = ['$LLVM_BIN/clang++', '--target=aarch64-linux-android$API']
-          ar = '$LLVM_BIN/llvm-ar'
-          strip = '$LLVM_BIN/llvm-strip'
-          pkg-config = '/bin/false'
+          fetch_lib() {
+            local url="$1" sha="$2" path="$3"
+            git clone -q --filter=blob:none --no-checkout "$url" "$path"
+            git -C "$path" fetch -q --depth 1 origin "$sha"
+            git -C "$path" checkout -q FETCH_HEAD
+          }
+          fetch_lib https://projects.blender.org/blender/lib-android_arm64.git \
+            "$LIB_ANDROID" lib/android_arm64
+          fetch_lib https://projects.blender.org/blender/lib-linux_x64.git \
+            "$LIB_LINUX" lib/linux_x64
+          du -sh lib/android_arm64 lib/linux_x64
 
-          [host_machine]
-          system = 'android'
-          cpu_family = 'aarch64'
-          cpu = 'armv8'
-          endian = 'little'
-          EOF
-            rm -rf "$MESA_DIR/build"
-            python3 "$PYTOOLS/bin/meson" setup "$MESA_DIR/build" "$MESA_DIR/src" \
-              --cross-file "$CROSS" \
-              -Dbuildtype=release -Db_ndebug=true -Dstrip=true \
-              -Dplatforms=android -Dplatform-sdk-version="$API" \
-              -Dandroid-stub=true -Dandroid-libbacktrace=disabled \
-              -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dgallium-drivers= \
-              -Dopengl=false -Degl=disabled -Dgles1=disabled -Dgles2=disabled \
-              -Dglx=disabled -Dgbm=disabled -Dllvm=disabled \
-              -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled \
-              -Dzstd=disabled -Dxmlconfig=disabled -Dexpat=disabled
-            ninja -C "$MESA_DIR/build" src/freedreno/vulkan/libvulkan_freedreno.so
-            mkdir -p "$(dirname "$DRIVER")"
-            cp "$MESA_DIR/build/src/freedreno/vulkan/libvulkan_freedreno.so" "$DRIVER"
-          fi
-
-          ls -l "$DRIVER" "$ADR_DIR/build/libadrenotools.a"
-          echo "BLENDER_ANDROID_ADRENOTOOLS=$ADR_DIR" >> "$GITHUB_ENV"
-          echo "BLENDER_ANDROID_TURNIP_DRIVER=$DRIVER" >> "$GITHUB_ENV"
-
-      - name: Install Android SDK pieces
+      - name: Apply the Orbit identity
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-36" "build-tools;36.0.0" "platform-tools"
-          ls "$ANDROID_HOME/licenses" | head
+          cd blender
+          python3 ../orbit/apply_orbit.py ../orbit
+          git status --short | head -30
+
+      - name: Install Android NDK and SDK
+        env:
+          # build_files/android/build_apk.sh unsets ANDROID_HOME and ANDROID_NDK_ROOT and then uses
+          # its own defaults, so everything has to exist under those default paths.
+          SDK: /home/runner/android-sdk
+          NDK_DIR: /home/runner/android-sdk/ndk/30.0.14904198-beta1
+        run: |
+          set -euxo pipefail
+          curl -sSLo "$RUNNER_TEMP/ndk.zip" https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+          mkdir -p "$NDK_DIR"
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP/ndk"
+          cp -a "$RUNNER_TEMP/ndk/android-ndk-r30/." "$NDK_DIR/"
+          "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version | head -1
+
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+            "platforms;android-35" "build-tools;35.0.1" "platform-tools"
+          ls "$SDK/build-tools" "$SDK/platforms"
 
       - name: Select JDK 17
         run: |
@@ -169,47 +93,19 @@ jobs:
           echo "JAVA_HOME=$JDK" >> "$GITHUB_ENV"
           echo "JAVA_HOME is $JDK"
 
-      - name: Restore compiler cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ github.workspace }}/.ccache
-          key: ccache-${{ hashFiles('blender-android.patch', '.github/workflows/build-android-apk.yml') }}
-          restore-keys: |
-            ccache-
-
-      - name: Configure and compile Blender for arm64
-        env:
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_MAXSIZE: 5G
+      - name: Build the APK
         run: |
           cd blender
-          echo "Turnip: ${BLENDER_ANDROID_TURNIP_DRIVER:-unset}"
-          make android release ninja ccache \
-            BUILD_CMAKE_ARGS="-DTEST_PYTHON_EXE=/usr/bin/python3 -DANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
-          ccache -s || true
-
-      - name: Assemble the APK
-        run: |
-          cd build_android_arm64_release
-          # Maven Central rate-limits (HTTP 429) often enough to lose a whole build, and the
-          # dependency download happens inside Gradle. Retry rather than throw 25 minutes away.
-          for attempt in 1 2 3; do
-            if ninja gradle_assemble; then
-              exit 0
-            fi
-            echo "gradle_assemble attempt $attempt failed, retrying in 60s"
-            sleep 60
-          done
-          exit 1
+          build_files/android/build_apk.sh full
 
       - name: Show what was built
         if: always()
         run: |
-          find build_android_arm64_release -name '*.apk' -printf '%p %s bytes\n' || true
+          find /home/runner/work -name '*.apk' -printf '%p %s bytes\n' 2>/dev/null | head -20 || true
 
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
           name: orbit-android-apk
-          path: build_android_arm64_release/**/*.apk
+          path: /home/runner/work/blender-android-apk/blender_build_android/android_apk_stage_full/*.apk
           if-no-files-found: error

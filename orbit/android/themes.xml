@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Orbit's flat light launch background. No translucency anywhere: the window colour, the
+         system splash background and the icon background are all this one colour, so the splash,
+         the window behind it and the icon agree. -->
+    <color name="orbit_background">#F6F7FA</color>
+
+    <!-- minSdk is 31, so the splash attributes always apply. The icon here is the mark alone:
+         the splash paints the background itself, and a drawable carrying its own background
+         appears as a lighter rectangle inside it. -->
+    <style name="Theme.Orbit" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/orbit_background</item>
+        <item name="android:windowSplashScreenBackground">@color/orbit_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/orbit_background</item>
+    </style>
+
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The mark is orange on a pale surface, so the adaptive icon background is the same pale
+         surface the app opens onto. -->
+    <color name="ic_launcher_background">#F6F7FA</color>
+</resources>
